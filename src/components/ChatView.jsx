@@ -148,53 +148,6 @@ function Welcome({ token, geminiKey, onOpenSettings, onDraftChange }) {
         ))}
       </div>
 
-      <div className="welcome-faq">
-        <h2>Frequently asked questions</h2>
-        <p>Straight answers about Jules Web, how it works, and where your credentials go.</p>
-        <details>
-          <summary>What is Jules Web?</summary>
-          <p>
-            Jules Web is an open-source, self-hostable web app that turns a chat prompt into a
-            GitHub change. It picks a repository, runs Gemini CLI through GitHub Actions, and
-            opens a pull request or commits to a branch, then shows the run summary and links.
-          </p>
-        </details>
-        <details>
-          <summary>Is Jules Web an open-source alternative to Google Jules?</summary>
-          <p>
-            Yes. Jules Web is an independent open-source tool and is not affiliated with Google.
-            It runs Gemini CLI in GitHub Actions with your own GitHub token and Gemini API key,
-            rather than using Google's Jules service.
-          </p>
-        </details>
-        <details>
-          <summary>What do I need to use Jules Web?</summary>
-          <p>
-            A GitHub personal access token with access to the repository and a Gemini API key.
-            The app has no user accounts or database; remembered credentials stay in this
-            browser's local storage.
-          </p>
-        </details>
-        <details>
-          <summary>How does a Jules Web run work?</summary>
-          <p>
-            Setup stores the Gemini key as an encrypted GitHub repository secret and installs the
-            workflow. Run dispatches a workflow_dispatch event; the agent edits the checkout and
-            commits or opens a pull request. The app polls the run and shows the summary and links
-            when it finishes.
-          </p>
-        </details>
-        <details>
-          <summary>Are my credentials and code safe with Jules Web?</summary>
-          <p>
-            The app has no database or server-side accounts. Your GitHub token is used per request
-            and remembered credentials stay in your browser. Setup stores the Gemini key as an
-            encrypted GitHub repository secret. The agent runs in GitHub Actions with your
-            repository access, so review the diff and pull request before merging.
-          </p>
-        </details>
-      </div>
-
       <p className="welcome-note">
         <Alert size={14} /> Jules Web can make mistakes. Review the run log and pull request
         before merging.
