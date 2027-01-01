@@ -1,3 +1,4 @@
+import { authFailure, resolveGithubToken } from './_lib/auth.js';
 import {
   fail,
   githubFailure,
@@ -6,7 +7,6 @@ import {
   json,
   parseRepoSlug,
   readJson,
-  requireToken,
 } from './_lib/http.js';
 import { DEFAULT_GEMINI_MODEL, WORKFLOW_PATH } from './_lib/workflow.js';
 
@@ -26,8 +26,9 @@ async function runRequest(context) {
   const slug = parseRepoSlug(body.repo);
   if (!slug) return fail('repo must use the "owner/name" form.', 400);
 
-  const token = requireToken(body.userToken);
-  if (!token) return fail('Missing GitHub token.', 400);
+  const resolved = await resolveGithubToken(context, body);
+  if (!resolved.token) return authFailure(resolved);
+  const token = resolved.token;
 
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return fail('Prompt must not be empty.', 400);

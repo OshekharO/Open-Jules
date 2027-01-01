@@ -124,6 +124,7 @@ export default function RunPanel({ run }) {
       {showServerError ? (
         <div className="run-error-notice" role="alert">
           <strong>{error.message}</strong>
+          {error.hint ? <span className="run-error-hint">{error.hint}</span> : null}
           {typeof error.status === 'number' ? <span>HTTP {error.status}</span> : null}
           {error.cfRay ? <span>Cloudflare Ray {error.cfRay}</span> : null}
         </div>
@@ -133,6 +134,7 @@ export default function RunPanel({ run }) {
         <details className="run-panel-details">
           <summary>Show error details</summary>
           {error ? <p className="run-error-step">{error.message}</p> : null}
+          {error?.hint ? <p className="run-error-hint">{error.hint}</p> : null}
           {error && typeof error.status === 'number' ? (
             <p className="run-error-step">HTTP {error.status}</p>
           ) : null}

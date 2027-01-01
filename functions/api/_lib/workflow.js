@@ -26,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
     env:
       # Gemini CLI refuses to run in an untrusted directory. GitHub Actions
       # checkouts are always untrusted, so mark the workspace trusted.
@@ -58,34 +57,22 @@ jobs:
         env:
           SUMMARY: \${{ steps.run-gemini.outputs.summary }}
         run: printf '%s' "$SUMMARY" > gemini-response.md
-      - name: Commit changes and open a pull request
+      - name: Commit changes
         id: commit
         env:
-          GH_TOKEN: \${{ github.token }}
           USER_PROMPT: \${{ inputs.user_prompt }}
           UPDATE_BRANCH: \${{ inputs.branch }}
         run: |
           set -euo pipefail
 
           # The action writes these into the workspace; never commit them.
-          printf '%s\\n' '.gemini/' 'gemini-artifacts/' 'gha-creds-*.json' '__pycache__/' '*.pyc' 'node_modules/' 'gemini-response.md' 'run-meta.json' 'pr-body.md' >> .git/info/exclude
+          printf '%s\\n' '.gemini/' 'gemini-artifacts/' 'gha-creds-*.json' '__pycache__/' '*.pyc' 'node_modules/' 'gemini-response.md' 'run-meta.json' >> .git/info/exclude
 
           if [[ -z "$(git status --porcelain)" ]]; then
             echo 'Gemini CLI made no file changes; skipping commit.'
             echo 'committed=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
-          {
-            if [[ -s gemini-response.md ]]; then
-              cat gemini-response.md
-              printf '\\n\\n'
-            else
-              printf '%s\\n' 'No Gemini summary was available.'
-              printf '\\n\\n'
-            fi
-            printf 'This PR was created with [Jules Web](https://jules-web.pages.dev). Workflow run: https://github.com/%s/actions/runs/%s\\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
-          } > pr-body.md
 
           git config user.name 'OshekharO'
           git config user.email '95137948+OshekharO@users.noreply.github.com'
@@ -103,29 +90,15 @@ jobs:
           git add -A
           git commit -m "Apply Gemini CLI changes from run $GITHUB_RUN_ID [skip ci]"
           git push "\${push_args[@]}"
-
-          if [[ -n "$UPDATE_BRANCH" ]]; then
-            echo "Committed to $branch."
-            echo 'committed=true' >> "$GITHUB_OUTPUT"
-            pr_number="$(gh pr view "$branch" --json number -q .number 2>/dev/null || true)"
-            if [[ -n "$pr_number" ]]; then
-              gh pr edit "$pr_number" --body-file pr-body.md
-            fi
-            exit 0
-          fi
-
-          # Bash substring, not \`head\`: head closes the pipe and pipefail turns
-          # the resulting SIGPIPE into a step failure for large prompts.
-          first_line="\${USER_PROMPT%%$'\\n'*}"
-          title="Gemini CLI: \${first_line:0:72}"
-          gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "$title" --body-file pr-body.md
+          echo "Committed to $branch."
           echo 'committed=true' >> "$GITHUB_OUTPUT"
       - name: Write run metadata
         if: always()
         env:
-          GH_TOKEN: \${{ github.token }}
           INPUT_BRANCH: \${{ inputs.branch }}
           COMMITTED: \${{ steps.commit.outputs.committed }}
+          USER_PROMPT: \${{ inputs.user_prompt }}
+          BASE_BRANCH: \${{ github.default_branch }}
         run: |
           set -euo pipefail
           if [[ -n "$INPUT_BRANCH" ]]; then
@@ -133,25 +106,23 @@ jobs:
           else
             branch="jules/run-$GITHUB_RUN_ID"
           fi
-          pr_number="$(gh pr view "$branch" --json number -q .number 2>/dev/null || true)"
           committed="$COMMITTED"
           if [[ -z "$committed" ]]; then
             committed=false
           fi
-          pr="$pr_number"
-          if [[ -z "$pr" ]]; then
-            pr=null
-          fi
-          pr_url=""
-          if [[ -n "$pr_number" ]]; then
-            pr_url="https://github.com/$GITHUB_REPOSITORY/pull/$pr_number"
-          fi
+          first_line="\${USER_PROMPT%%$'\\n'*}"
+          title="Gemini CLI: \${first_line:0:72}"
+          commit_sha="$(git rev-parse HEAD)"
           jq -n \
             --arg branch "$branch" \
             --argjson committed "$committed" \
-            --argjson pr "$pr" \
-            --arg pr_url "$pr_url" \
-            '{branch: $branch, committed: $committed, prNumber: $pr, prUrl: (if $pr_url == "" then null else $pr_url end)}' > run-meta.json
+            --arg title "$title" \
+            --arg base "$BASE_BRANCH" \
+            --arg sha "$commit_sha" \
+            --argjson pr null \
+            --arg pr_url "" \
+            --argjson run_id "$GITHUB_RUN_ID" \
+            '{branch: $branch, committed: $committed, prNumber: $pr, prUrl: (if $pr_url == "" then null else $pr_url end), title: $title, baseBranch: $base, commitSha: $sha, runId: $run_id}' > run-meta.json
       - name: Upload run response
         if: always()
         uses: actions/upload-artifact@v4

@@ -916,6 +916,14 @@ code {
   font-size: 11px;
 }
 
+.run-error-hint {
+  flex-basis: 100%;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .status-dot {
   flex: none;
   width: 7px;
@@ -2593,4 +2601,190 @@ code {
   .suggestion:hover {
     transform: none;
   }
+}
+.auth-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong, #2b3240);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.auth-banner svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.auth-banner span {
+  min-width: 0;
+  flex: 1;
+}
+
+.auth-banner .button {
+  flex: 0 0 auto;
+}
+
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 220px;
+  padding: 4px 9px 4px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.account-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-3, var(--surface-2));
+}
+
+.account-chip svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.account-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 12px;
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.account-avatar {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-3, var(--surface-2));
+}
+
+.account-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.account-card-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.account-card-copy strong {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card-copy small {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-signin {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 11px;
+  border: 1px dashed var(--border-strong, #2b3240);
+  border-radius: 12px;
+}
+
+.settings-signin-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-signin-copy strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.settings-signin-copy small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.settings-signin .button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .auth-banner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .auth-banner .button {
+    width: 100%;
+  }
+
+  .account-chip {
+    max-width: 160px;
+  }
+
+  .settings-signin {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .settings-signin .button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+.message-pr-error {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--danger, #d9534f) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger, #d9534f) 10%, transparent);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.message-pr-error strong {
+  color: var(--danger, #d9534f);
 }

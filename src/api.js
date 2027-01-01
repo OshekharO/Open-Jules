@@ -18,16 +18,16 @@ function httpErrorMessage(response) {
   return `Request failed with status ${status}.`;
 }
 
-export async function postJson(path, payload) {
+async function requestJson(method, path, payload) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   let response;
   try {
     response = await fetch(path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
+      method,
+      headers: payload ? { 'content-type': 'application/json' } : undefined,
+      body: payload ? JSON.stringify(payload) : undefined,
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -81,6 +81,14 @@ export async function postJson(path, payload) {
   return data;
 }
 
+export async function postJson(path, payload) {
+  return requestJson('POST', path, payload);
+}
+
+export async function getJson(path) {
+  return requestJson('GET', path, undefined);
+}
+
 export function errorDetails(error) {
   const data = error && error.data;
   const status = data && typeof data.status === 'number'
@@ -93,6 +101,7 @@ export function errorDetails(error) {
     githubStatus: data && data.githubStatus ? data.githubStatus : null,
     githubMessage: data && data.githubMessage ? data.githubMessage : '',
     githubBody: data && data.githubBody ? data.githubBody : '',
+    hint: data && typeof data.hint === 'string' ? data.hint : '',
     body: data && typeof data.body === 'string' ? data.body : '',
     contentType: data && typeof data.contentType === 'string' ? data.contentType : '',
     cfRay: data && typeof data.cfRay === 'string' ? data.cfRay : '',

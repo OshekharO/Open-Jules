@@ -115,11 +115,24 @@ async function post(payload) {
   for (const payload of [
     { repo: 'acme/widgets', runId: 0, userToken: TOKEN },
     { repo: 'not-a-repo', runId: 1, userToken: TOKEN },
-    { repo: 'acme/widgets', runId: 1, userToken: '' },
+    { repo: 'acme/widgets', runId: 0, userToken: TOKEN },
+    { repo: 'not-a-repo', runId: 1, userToken: TOKEN },
   ]) {
     const result = await post(payload);
     assert.equal(result.status, 400, `payload ${JSON.stringify(payload)} must be rejected`);
   }
+
+  // An empty token is only invalid when there is no session to fall back to.
+  {
+    const anonymous = await post({
+      repo: 'acme/widgets',
+      runId: 1,
+      userToken: '',
+    });
+    assert.equal(anonymous.status, 401);
+  }
+
+  assert.equal(calls.length, 0, 'invalid payload must not call GitHub');
   assert.equal(calls.length, 0, 'invalid payload must not call GitHub');
   console.log('run branch validation OK');
 }

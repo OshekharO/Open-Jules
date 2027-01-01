@@ -190,6 +190,65 @@ function openSealed(sealed) {
   console.log('setup with new file OK');
 }
 
+// GitHub 404 must surface as a 404 with a hint, not an opaque 502 gateway page.
+{
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const href = String(url);
+    const method = init.method ?? 'GET';
+    if (method === 'GET' && href.includes('/repos/acme/widgets')) {
+      return jsonResponse({ message: 'Not Found' }, 404);
+    }
+    return jsonResponse({ message: `unexpected call: ${method} ${href}` }, 500);
+  };
+  try {
+    const result = await post(setup, {
+      repo: 'acme/widgets',
+      userToken: TOKEN,
+      geminiKey: GEMINI_KEY,
+    });
+    assert.equal(result.status, 404);
+    assert.equal(result.data.ok, false);
+    assert.equal(result.data.githubStatus, 404);
+    assert.match(result.data.hint, /could not find|access/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  console.log('setup 404 passthrough OK');
+}
+
+// GitHub 403 on the Actions public key must include the app install hint.
+{
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const href = String(url);
+    const method = init.method ?? 'GET';
+    if (method === 'GET' && href.includes('/actions/secrets/public-key')) {
+      return jsonResponse({ message: 'Resource not accessible by integration' }, 403);
+    }
+    if (method === 'GET' && href.includes('/repos/acme/widgets') && !href.includes('/actions/')) {
+      return jsonResponse({ default_branch: 'main' });
+    }
+    return jsonResponse({ message: `unexpected call: ${method} ${href}` }, 500);
+  };
+  try {
+    const result = await post(setup, {
+      repo: 'acme/widgets',
+      userToken: TOKEN,
+      geminiKey: GEMINI_KEY,
+    });
+    assert.equal(result.status, 403);
+    assert.equal(result.data.ok, false);
+    assert.equal(result.data.githubStatus, 403);
+    assert.match(result.data.hint, /jules-web-cf\/installations\/new/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  console.log('setup 403 install hint OK');
+}
+
 // Run: workflow_dispatch answers 204.
 {
   const calls = installGithubMock({ fileExists: true });
@@ -324,10 +383,11 @@ function openSealed(sealed) {
     userToken: TOKEN,
   });
 
-  assert.equal(result.status, 502);
+  assert.equal(result.status, 403);
   assert.equal(result.data.ok, false);
   assert.equal(result.data.githubStatus, 403);
   assert.match(result.data.githubBody, /workflow` scope/);
+  assert.match(result.data.hint, /denied/);
 
   console.log('run 403 passthrough OK');
 }
@@ -436,13 +496,22 @@ const RUN_IN_PROGRESS = {
     { repo: 'acme/widgets', userToken: TOKEN, runId: 0 },
     { repo: 'acme/widgets', userToken: TOKEN, runId: 'abc' },
     { repo: 'acme', userToken: TOKEN, since: '2026-11-13T06:39:00Z' },
-    { repo: 'acme/widgets', since: '2026-11-13T06:39:00Z' },
   ]) {
     const result = await post(runStatus, payload);
     assert.equal(result.status, 400, `payload must be rejected: ${JSON.stringify(payload)}`);
   }
 
   assert.equal(calls.length, 0, 'invalid payloads must not call GitHub');
+
+  // A syntactically valid request without a credential is an auth error.
+  {
+    const anonymous = await post(runStatus, {
+      repo: 'acme/widgets',
+      since: '2026-11-13T06:39:00Z',
+    });
+    assert.equal(anonymous.status, 401);
+    assert.equal(anonymous.data.authRequired, true);
+  }
 
   console.log('run status validation OK');
 }
@@ -458,10 +527,11 @@ const RUN_IN_PROGRESS = {
     since: '2026-11-13T06:39:00Z',
   });
 
-  assert.equal(result.status, 502);
+  assert.equal(result.status, 403);
   assert.equal(result.data.ok, false);
   assert.equal(result.data.githubStatus, 403);
   assert.match(result.data.githubBody, /not accessible/);
+  assert.match(result.data.hint, /denied|access/);
 
   console.log('run status 403 passthrough OK');
 }

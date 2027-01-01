@@ -1,3 +1,4 @@
+import { authFailure, resolveGithubToken } from './_lib/auth.js';
 import {
   fail,
   githubFailure,
@@ -6,7 +7,6 @@ import {
   json,
   parseRepoSlug,
   readJson,
-  requireToken,
 } from './_lib/http.js';
 
 const WORKFLOW_FILE = 'jules-web-agent.yml';
@@ -25,9 +25,6 @@ async function statusRequest(context) {
   const slug = parseRepoSlug(body.repo);
   if (!slug) return fail('repo must use the "owner/name" form.', 400);
 
-  const token = requireToken(body.userToken);
-  if (!token) return fail('Missing GitHub token.', 400);
-
   const runId = readRunId(body.runId);
   if (runId === false) return fail('runId must be a positive integer.', 400);
 
@@ -41,6 +38,10 @@ async function statusRequest(context) {
   if (branch.length > MAX_BRANCH_LENGTH) {
     return fail(`branch is limited to ${MAX_BRANCH_LENGTH} characters.`, 400);
   }
+
+  const resolved = await resolveGithubToken(context, body);
+  if (!resolved.token) return authFailure(resolved);
+  const token = resolved.token;
 
   const repoPath = `/repos/${slug.owner}/${slug.name}`;
 

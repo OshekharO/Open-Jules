@@ -1,18 +1,31 @@
+import { authFailure, resolveGithubToken } from './_lib/auth.js';
 import {
   fail,
-  githubFailure,
   githubFetch,
+  githubFailure,
   handleRoute,
   json,
   parseRepoSlug,
   readJson,
-  requireToken,
 } from './_lib/http.js';
+import { ensurePullRequest } from './_lib/pull-request.js';
 import { MAX_ARCHIVE_BYTES, readZipEntries } from './_lib/zip.js';
 
 const ARTIFACT_NAME = 'jules-web-run';
 const SUMMARY_PATH = 'gemini-response.md';
 const META_PATH = 'run-meta.json';
+
+function archiveHeaders(archiveUrl, token) {
+  try {
+    const url = new URL(archiveUrl);
+    if (url.hostname === 'api.github.com' || url.hostname === 'github.com') {
+      return { authorization: `Bearer ${token}` };
+    }
+  } catch {
+    // Treat unparseable URLs as pre-signed storage and send no credentials.
+  }
+  return {};
+}
 
 async function onRequestPostRaw(context) {
   const body = await readJson(context.request);
@@ -23,8 +36,9 @@ async function onRequestPostRaw(context) {
   const slug = parseRepoSlug(body.repo);
   if (!slug) return fail('repo must use the "owner/name" form.', 400);
 
-  const token = requireToken(body.userToken);
-  if (!token) return fail('Missing GitHub token.', 400);
+  const resolved = await resolveGithubToken(context, body);
+  if (!resolved.token) return authFailure(resolved);
+  const token = resolved.token;
 
   const runId = Number(body.runId);
   if (!Number.isInteger(runId) || runId <= 0) {
@@ -49,12 +63,14 @@ async function onRequestPostRaw(context) {
     return fail('This run has no captured response. Update the workflow and re-run setup.', 404);
   }
 
-  // The archive URL redirects to pre-signed storage, which rejects GitHub's
-  // bearer token; send no credentials to it.
+  // GitHub's API artifact endpoint requires a token. Its redirect target is a
+  // pre-signed storage URL that rejects it, so only add credentials for API
+  // hosts and leave pre-signed URLs unauthenticated.
   const archiveResponse = await fetch(artifact.archive_download_url, {
     headers: {
       accept: '*/*',
       'user-agent': 'jules-web',
+      ...archiveHeaders(artifact.archive_download_url, token),
     },
     signal: AbortSignal.timeout(20_000),
   });
@@ -76,46 +92,22 @@ async function onRequestPostRaw(context) {
     });
   }
 
-  const meta = await resolvePullRequest(
-    slug,
-    repoPath,
+  const summary = decodeEntry(entries, SUMMARY_PATH);
+  const meta = decodeMeta(entries, META_PATH);
+  const pr = await ensurePullRequest({
     token,
-    decodeMeta(entries, META_PATH),
-    branch,
-  );
+    repoPath,
+    branch: meta?.branch || branch,
+    meta,
+    summary,
+    runId,
+  });
 
   return json({
     ok: true,
-    summary: decodeEntry(entries, SUMMARY_PATH),
-    meta,
+    summary,
+    meta: { ...(meta || {}), ...pr },
   });
-}
-
-/**
- * Falls back to the pull request for the run's head branch when the workflow
- * metadata is missing or has no PR URL (for example an older workflow version).
- */
-async function resolvePullRequest(slug, repoPath, token, meta, branch) {
-  const resolved = meta && typeof meta === 'object' ? { ...meta } : {};
-  if (resolved.prUrl) return resolved;
-
-  const headBranch = resolved.branch || branch;
-  if (!headBranch) return resolved;
-
-  const response = await githubFetch(token, `${repoPath}/pulls?state=all&per_page=100`);
-  if (!response.ok) return resolved;
-
-  const pulls = await response.json().catch(() => []);
-  const pull = Array.isArray(pulls)
-    ? pulls.find((item) => item?.head?.ref === headBranch)
-    : null;
-  if (!pull) return resolved;
-
-  return {
-    ...resolved,
-    prNumber: pull.number,
-    prUrl: pull.html_url,
-  };
 }
 
 function decodeEntry(entries, path) {

@@ -99,13 +99,24 @@ function AssistantMessage({
             ))}
           </div>
         ) : null}
+        {message.prError ? (
+          <div className="message-pr-error" role="alert">
+            <strong>Pull request not ready.</strong> {message.prError}
+          </div>
+        ) : null}
       </div>
     </div>
   );
 }
 
-function Welcome({ token, geminiKey, onOpenSettings, onDraftChange }) {
-  const missingCreds = !token.trim() || !geminiKey.trim();
+function Welcome({ token, geminiKey, account, onOpenSettings, onDraftChange }) {
+  const hasGithub = Boolean(account) || token.trim().length > 0;
+  const missingCreds = !hasGithub || !geminiKey.trim();
+  const missingPrompt = !hasGithub
+    ? 'Sign in with GitHub and add a Gemini key to run tasks.'
+    : !geminiKey.trim()
+      ? 'Add a Gemini API key to run tasks.'
+      : '';
   return (
     <div className="welcome">
       <span className="welcome-mark" aria-hidden="true">
@@ -119,10 +130,10 @@ function Welcome({ token, geminiKey, onOpenSettings, onDraftChange }) {
       </p>
 
       {missingCreds ? (
-        <div className="welcome-credentials">
-          <p>
+<div className="welcome-credentials">
+          <p className="welcome-account-copy">
             <Lock size={16} />
-            Add a GitHub token and a Gemini key to run tasks. They stay in this browser.
+            {missingPrompt}
           </p>
           <button type="button" className="button button-primary" onClick={onOpenSettings}>
             <Gear size={16} /> Open settings
@@ -161,6 +172,7 @@ function Welcome({ token, geminiKey, onOpenSettings, onDraftChange }) {
 export default function ChatView({
   chat,
   token,
+  account,
   geminiKey,
   repos,
   reposState,
@@ -308,8 +320,8 @@ onPickRepo,
       return undefined;
     }
 
-    if (!wasOpen.current && token.trim() && reposState.status === 'idle') {
-      onReloadRepos(token);
+if (!wasOpen.current && reposState.status === 'idle') {
+      onReloadRepos();
     }
     wasOpen.current = true;
 
@@ -320,7 +332,7 @@ onPickRepo,
     return () => document.removeEventListener('keydown', onKeyDown);
     // Reload only when the popover is opened, not on every state change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskSettingsOpen, token]);
+  }, [taskSettingsOpen, account, token]);
 
   useEffect(() => {
     if (!taskSettingsOpen) return undefined;
@@ -332,6 +344,7 @@ onPickRepo,
   }, [taskSettingsOpen]);
 
   const messageList = useMemo(() => chat?.messages || [], [chat]);
+  const hasGithub = Boolean(account) || token.trim().length > 0;
 
   if (!chat) {
     return (
@@ -373,6 +386,16 @@ onPickRepo,
           ) : null}
         </div>
         <div className="chat-header-actions">
+          {account ? (
+            <button
+              type="button"
+              className="account-chip"
+              onClick={onOpenSettings}
+              title={`Signed in as ${account.login}`}
+            >
+              <Github size={14} /> {account.login}
+            </button>
+          ) : null}
           <a
             className="icon-button"
             href="https://github.com/OshekharO/Open-Jules"
@@ -397,6 +420,7 @@ onPickRepo,
         {messageList.length === 0 ? (
           <Welcome
             token={token}
+            account={account}
             geminiKey={geminiKey}
             onOpenSettings={onOpenSettings}
             onDraftChange={onDraftChange}
@@ -426,7 +450,7 @@ onPickRepo,
 
       <div className="composer-wrap">
         <div className="composer-inner">
-          {(!token.trim() || !geminiKey.trim()) ? (
+          {!hasGithub || !geminiKey.trim() ? (
             <button
               type="button"
               className="composer-credentials"
@@ -434,10 +458,10 @@ onPickRepo,
             >
               <Lock size={14} />
               <span>
-                {!token.trim() && !geminiKey.trim()
-                  ? 'Add a GitHub token and Gemini key to run tasks.'
-                  : !token.trim()
-                    ? 'Add a GitHub token to run tasks.'
+                {!hasGithub && !geminiKey.trim()
+                  ? 'Sign in with GitHub and add a Gemini key to run tasks.'
+                  : !hasGithub
+                    ? 'Sign in with GitHub to run tasks.'
                     : 'Add a Gemini API key to run tasks.'}
               </span>
               <span className="composer-credentials-action">Open settings</span>

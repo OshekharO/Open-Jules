@@ -80,8 +80,12 @@ assert.ok(
   'workflow template must use the configured commit email',
 );
 assert.ok(
-  WORKFLOW_YAML.includes('gh pr create'),
-  'workflow template must open a pull request',
+  !WORKFLOW_YAML.includes('gh pr create') && !WORKFLOW_YAML.includes('gh pr view'),
+  'workflow must not create or update pull requests',
+);
+assert.ok(
+  !WORKFLOW_YAML.includes('pull-requests: write'),
+  'workflow token must not need pull request write access',
 );
 assert.ok(
   !WORKFLOW_YAML.includes('head -n 1'),
@@ -89,11 +93,13 @@ assert.ok(
 );
 assert.ok(
   !WORKFLOW_YAML.includes('### Prompt'),
-  'PR body must not embed the prompt',
+  'workflow metadata must not embed the prompt body',
 );
 assert.ok(
-  WORKFLOW_YAML.includes('https://jules-web.pages.dev'),
-  'PR body must credit the web app',
+  WORKFLOW_YAML.includes('run-meta.json') &&
+  WORKFLOW_YAML.includes('baseBranch: $base') &&
+  WORKFLOW_YAML.includes('commitSha: $sha'),
+  'workflow metadata must include the PR inputs',
 );
 assert.ok(
   WORKFLOW_YAML.includes('ref: ${{ inputs.branch || github.ref }}'),

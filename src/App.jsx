@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorDetails, postJson } from './api.js';
+import { fetchAccount, redirectToLogin, signOut } from './auth.js';
 import {
   clearCredentials,
   loadCredentials,
@@ -24,6 +25,10 @@ const POLL_INTERVAL_MS = 3000;
 const MAX_WAIT_MS = 60 * 60 * 1000;
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_CHATS = 100;
+
+function withToken(payload, tokenValue) {
+  return tokenValue ? { ...payload, userToken: tokenValue } : payload;
+}
 
 function createChatInRepo(
   repoFullName,
@@ -79,6 +84,15 @@ export default function App() {
   const [geminiKey, setGeminiKey] = useState(stored?.geminiKey || '');
   const [remember, setRemember] = useState(Boolean(stored));
   const [storageError, setStorageError] = useState('');
+  const [account, setAccount] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState(
+    () =>
+      new URLSearchParams(window.location.search).get('auth_error') ===
+        'signin_failed'
+        ? 'Sign-in did not complete. Try again.'
+        : '',
+  );
 
   const [theme, setTheme] = useTheme();
   const [draft, setDraft] = useState('');
@@ -95,12 +109,37 @@ export default function App() {
 
   const requestIdRef = useRef(0);
   const setupDoneRef = useRef(new Set());
-  const previousTokenRef = useRef(token);
+  const previousAuthKeyRef = useRef('');
   const chatsRef = useRef(chats);
 
   useEffect(() => {
     chatsRef.current = chats;
   }, [chats]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAccount().then((user) => {
+      if (cancelled) return;
+      setAccount(user);
+      setAuthLoading(false);
+      if (user) setAuthError('');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const effectiveToken = account ? '' : token;
+  const authKey = `${account?.id || ''}::${token}`;
+
+  useEffect(() => {
+    if (previousAuthKeyRef.current === authKey) return;
+    previousAuthKeyRef.current = authKey;
+    requestIdRef.current += 1;
+    setRepos([]);
+    setReposState({ status: 'idle', error: null });
+    setupDoneRef.current.clear();
+  }, [authKey]);
 
   const activeChat = useMemo(
     () => chats.find((chat) => chat.id === activeChatId) || chats[0] || null,
@@ -120,19 +159,10 @@ export default function App() {
     if (activeChatId) saveActiveChatId(activeChatId);
   }, [activeChatId]);
 
-  useEffect(() => {
-    if (previousTokenRef.current === token) return;
-    previousTokenRef.current = token;
-    requestIdRef.current += 1;
-    setRepos([]);
-    setReposState({ status: 'idle', error: null });
-    setupDoneRef.current.clear();
-  }, [token]);
-
   const loadRepos = useCallback(
     async (tokenValue) => {
-      const value = (tokenValue || token).trim();
-      if (!value) {
+      const value = (tokenValue ?? effectiveToken).trim();
+      if (!value && !account) {
         setRepos([]);
         setReposState({ status: 'idle', error: null });
         return [];
@@ -143,7 +173,7 @@ export default function App() {
       setReposState({ status: 'loading', error: null });
 
       try {
-        const data = await postJson('/api/repos', { userToken: value });
+        const data = await postJson('/api/repos', withToken({}, value));
         if (requestId !== requestIdRef.current) return [];
         const next = Array.isArray(data.repos) ? data.repos : [];
         setRepos(next);
@@ -155,10 +185,15 @@ export default function App() {
         return [];
       }
     },
-    [token],
+    [effectiveToken, account],
   );
 
   const reloadRepos = useCallback(() => loadRepos(), [loadRepos]);
+
+  useEffect(() => {
+    if (authLoading || !account) return;
+    if (reposState.status === 'idle') loadRepos();
+  }, [authLoading, account, reposState.status, loadRepos]);
 
   const updateChat = useCallback((chatId, updater) => {
     setChats((previous) =>
@@ -182,12 +217,11 @@ export default function App() {
   const fetchRunSummary = useCallback(
     async (repoFullName, runId, tokenValue, branch) => {
       try {
-        const data = await postJson('/api/run-summary', {
+        const data = await postJson('/api/run-summary', withToken({
           repo: repoFullName,
           runId,
-          userToken: tokenValue,
           branch,
-        });
+        }, tokenValue));
         if (!data || data.ok === false) {
           return {
             data: null,
@@ -205,12 +239,11 @@ export default function App() {
   const fetchRunBranch = useCallback(
     async (repoFullName, runId, tokenValue, branch) => {
       try {
-        const data = await postJson('/api/run-branch', {
+        const data = await postJson('/api/run-branch', withToken({
           repo: repoFullName,
           runId,
-          userToken: tokenValue,
           branch,
-        });
+        }, tokenValue));
         if (data && data.ok && data.branch) return data.branch;
       } catch {
         // Fall through to the summary metadata.
@@ -267,6 +300,7 @@ export default function App() {
         content: summary,
         createdAt: new Date().toISOString(),
         links,
+        prError: meta?.prError || null,
         run: null,
       };
 
@@ -290,12 +324,11 @@ export default function App() {
       while (Date.now() - startedAt < MAX_WAIT_MS) {
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
 
-        const payload = {
+        const payload = withToken({
           repo: repoFullName,
-          userToken: tokenValue,
           since: dispatch.dispatchedAt,
           branch: dispatch.ref,
-        };
+        }, tokenValue);
         if (latest) payload.runId = latest.id;
 
         try {
@@ -372,11 +405,10 @@ export default function App() {
 
       try {
         if (!setupDoneRef.current.has(repoFullName)) {
-          const setup = await postJson('/api/setup', {
+          const setup = await postJson('/api/setup', withToken({
             repo: repoFullName,
-            userToken: tokenValue,
             geminiKey: geminiKeyValue,
-          });
+          }, tokenValue));
           if (!setup || setup.ok === false) {
             throw new Error((setup && setup.error) || 'Repository setup failed.');
           }
@@ -385,13 +417,12 @@ export default function App() {
 
         patch({ phase: 'dispatching', run: null, error: null });
 
-        const data = await postJson('/api/run', {
+        const data = await postJson('/api/run', withToken({
           repo: repoFullName,
           prompt,
           model: model || '',
           branch: branch || '',
-          userToken: tokenValue,
-        });
+        }, tokenValue));
         if (!data || data.ok === false) {
           throw new Error((data && data.error) || 'Dispatch failed.');
         }
@@ -471,10 +502,10 @@ export default function App() {
       messages: [...current.messages, userMessage, assistantMessage],
     }));
 
-    if (!token.trim()) {
+    if (!account && !token.trim()) {
       replaceMessage(chat.id, assistantMessage.id, {
         content:
-          'This task needs a GitHub token. Add it in Settings to run agents against your repositories.',
+          'This task needs GitHub access. Sign in with GitHub or add a token in Settings to run agents against your repositories.',
         action: { type: 'open-settings' },
         run: null,
       });
@@ -492,14 +523,17 @@ export default function App() {
     }
 
     if (!chat.repo) {
-      const list = await loadRepos(token);
+      const list = await loadRepos();
       if (list.length === 0) {
+        const subject = account ? 'This account' : 'This token';
         const detail =
           reposState.status === 'error'
-            ? ` Could not load repositories: ${reposState.error.message} Check the token and try again.`
-            : ' This GitHub token can access no repositories. Check its repository access, then reload.';
+            ? ` Could not load repositories: ${reposState.error.message} Check GitHub access and try again.`
+            : account
+              ? ' This account can access no repositories. Install the Jules Web GitHub App on a repository, then reload.'
+              : ' This token can access no repositories. Check its repository access, then reload.';
         replaceMessage(chat.id, assistantMessage.id, {
-          content: `This token cannot select a repository.${detail}`,
+          content: `${subject} cannot select a repository.${detail}`,
           action: { type: 'reload-repos' },
           run: null,
         });
@@ -520,11 +554,12 @@ export default function App() {
     }
 
     if (reposState.status === 'ready' && !repos.some((item) => item.fullName === chat.repo)) {
-      const list = await loadRepos(token);
+      const list = await loadRepos();
       if (!list.some((item) => item.fullName === chat.repo)) {
         replaceMessage(chat.id, assistantMessage.id, {
-          content:
-            'That repository is no longer available for this token. Choose a repository to continue. Choosing another repository starts a new chat.',
+          content: account
+            ? 'That repository is no longer available for this account. Choose a repository to continue. Choosing another repository starts a new chat.'
+            : 'That repository is no longer available for this token. Choose a repository to continue. Choosing another repository starts a new chat.',
           options: {
             repos: list,
             pending: { prompt, model: chat.model, branch },
@@ -544,13 +579,14 @@ export default function App() {
       chat.model,
       branch,
       chat.repo,
-      token.trim(),
+      effectiveToken,
       geminiKey.trim(),
     );
   }, [
     activeChat,
     draft,
     token,
+    account,
     geminiKey,
     repos,
     reposState,
@@ -587,7 +623,7 @@ export default function App() {
           pending.model,
           branch,
           repo.fullName,
-          token.trim(),
+          effectiveToken,
           geminiKey.trim(),
         );
         return;
@@ -622,12 +658,12 @@ export default function App() {
         pending.prompt,
         pending.model,
         branch,
-        repo.fullName,
-        token.trim(),
+repo.fullName,
+        effectiveToken,
         geminiKey.trim(),
       );
     },
-    [dispatchTask, token, geminiKey, updateChat],
+    [dispatchTask, token, account, effectiveToken, geminiKey, updateChat],
   );
 
   const handleUpdateChat = useCallback(
@@ -723,13 +759,14 @@ export default function App() {
 
   const handleSaveSettings = useCallback(
     ({ token: nextToken, geminiKey: nextKey, remember: nextRemember }) => {
-      const trimmedToken = nextToken.trim();
       const trimmedKey = nextKey.trim();
-      const tokenChanged = trimmedToken !== token;
+      const tokenProvided = typeof nextToken === 'string';
+      const trimmedToken = tokenProvided ? nextToken.trim() : token;
+      const tokenChanged = tokenProvided && trimmedToken !== token;
 
-      setToken(trimmedToken);
       setGeminiKey(trimmedKey);
       setRemember(nextRemember);
+      if (tokenProvided) setToken(trimmedToken);
 
       if (nextRemember) {
         const saved = saveCredentials({ token: trimmedToken, geminiKey: trimmedKey });
@@ -756,7 +793,24 @@ export default function App() {
     [token],
   );
 
+  const handleSignOut = useCallback(() => {
+    signOut().then(() => {
+      setAccount(null);
+      setToken('');
+      if (remember) saveCredentials({ token: '', geminiKey });
+      else clearCredentials();
+      setRemember(false);
+      setStorageError('');
+      requestIdRef.current += 1;
+      setRepos([]);
+      setReposState({ status: 'idle', error: null });
+      setupDoneRef.current.clear();
+      setSettingsNotice('Signed out.');
+    });
+  }, [remember, geminiKey]);
+
   const handleForgetCredentials = useCallback(() => {
+    if (account) return;
     clearCredentials();
     setToken('');
     setGeminiKey('');
@@ -794,9 +848,18 @@ export default function App() {
       />
 
       <div className="app-main">
+        {authError ? (
+          <div className="auth-banner" role="status">
+            <span>{authError}</span>
+            <button type="button" className="button button-secondary" onClick={() => redirectToLogin()}>
+              Try again
+            </button>
+          </div>
+        ) : null}
         <ChatView
           chat={activeChat}
           token={token}
+          account={account}
           geminiKey={geminiKey}
           repos={repos}
           reposState={reposState}
@@ -817,7 +880,8 @@ export default function App() {
 
       {settingsOpen ? (
         <SettingsModal
-          token={token}
+          token={account ? '' : token}
+          account={account}
           geminiKey={geminiKey}
           remember={remember}
           theme={theme}
@@ -827,6 +891,8 @@ export default function App() {
           onClose={closeSettings}
           onSave={handleSaveSettings}
           onForget={handleForgetCredentials}
+          onSignIn={() => redirectToLogin()}
+          onSignOut={handleSignOut}
           onThemeChange={handleThemeChange}
           onClearChats={handleClearChats}
         />

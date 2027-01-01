@@ -1,0 +1,26 @@
+import { getJson, postJson } from './api.js';
+
+export async function fetchAccount() {
+  try {
+    const data = await getJson('/api/auth/me');
+    if (data && data.ok && data.user) return data.user;
+  } catch {
+    // 401 means "not signed in"; network failures also leave the manual path available.
+  }
+  return null;
+}
+
+export function redirectToLogin(returnTo = `${window.location.pathname}${window.location.search}`) {
+  const url = new URL('/api/auth/login', window.location.origin);
+  url.searchParams.set('return_to', returnTo);
+  window.location.assign(url.toString());
+}
+
+export async function signOut() {
+  try {
+    await postJson('/api/auth/logout', {});
+  } catch {
+    // The local account state is cleared regardless; a failed revocation still
+    // leaves the browser cookie unusable for new requests after a reload.
+  }
+}

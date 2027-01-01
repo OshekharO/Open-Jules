@@ -7,6 +7,7 @@ import {
   EyeOff,
   External,
   Gear,
+  Github,
   Monitor,
   Moon,
   Sun,
@@ -17,12 +18,17 @@ const PERMISSIONS = [
   {
     name: 'Metadata',
     access: 'Read-only',
-    detail: 'Lists the repositories the token can reach.',
+    detail: 'Lists the repositories the app or token can reach.',
   },
   {
     name: 'Contents',
     access: 'Read and write',
-    detail: 'Reads the workflow sha and writes the agent workflow file.',
+    detail: 'Reads the workflow sha and writes the agent workflow file and commits.',
+  },
+  {
+    name: 'Pull requests',
+    access: 'Read and write',
+    detail: 'Creates the pull request and updates its title and body.',
   },
   {
     name: 'Workflows',
@@ -49,6 +55,7 @@ const THEME_OPTIONS = [
 
 export default function SettingsModal({
   token,
+  account,
   geminiKey,
   remember,
   theme,
@@ -58,9 +65,12 @@ export default function SettingsModal({
   onClose,
   onSave,
   onForget,
+  onSignIn,
+  onSignOut,
   onThemeChange,
   onClearChats,
 }) {
+  const signedIn = Boolean(account);
   const [tokenDraft, setTokenDraft] = useState(token);
   const [keyDraft, setKeyDraft] = useState(geminiKey);
   const [rememberDraft, setRememberDraft] = useState(remember);
@@ -76,7 +86,7 @@ export default function SettingsModal({
     setShowToken(false);
     setShowKey(false);
     setConfirmClear(false);
-  }, [token, geminiKey, remember]);
+  }, [token, geminiKey, remember, account?.id]);
 
   useEffect(() => {
     if (!dialogRef.current) return undefined;
@@ -125,17 +135,47 @@ export default function SettingsModal({
   }, [onClose]);
 
   function handleSave() {
-    onSave({
-      token: tokenDraft.trim(),
-      geminiKey: keyDraft.trim(),
-      remember: rememberDraft,
-    });
+    const payload = { geminiKey: keyDraft.trim(), remember: rememberDraft };
+    if (!signedIn) payload.token = tokenDraft.trim();
+    onSave(payload);
   }
 
   function handleClearChats() {
     onClearChats();
     setConfirmClear(false);
   }
+
+  const keyField = (
+    <div className="field">
+      <label className="label" htmlFor="settings-key">
+        Gemini API key
+      </label>
+      <div className="input-with-action">
+        <input
+          id="settings-key"
+          className="input"
+          type={showKey ? 'text' : 'password'}
+          value={keyDraft}
+          onChange={(event) => setKeyDraft(event.target.value)}
+          placeholder="AIza..."
+          autoComplete="off"
+          spellCheck="false"
+        />
+        <button
+          type="button"
+          className="icon-button input-action"
+          onClick={() => setShowKey((value) => !value)}
+          aria-label={showKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
+        >
+          {showKey ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      </div>
+      <p className="hint">
+        Stored as the <code>GEMINI_API_KEY</code> repository secret, encrypted with
+        LibSodium sealed box before it leaves this app.
+      </p>
+    </div>
+  );
 
   return (
     <div
@@ -172,107 +212,159 @@ export default function SettingsModal({
         <div className="modal-body">
           <section className="settings-section">
             <div className="settings-section-head">
-              <h3>Credentials</h3>
+              <h3>{signedIn ? 'Account' : 'Credentials'}</h3>
               <span className="settings-pill">
-                <Gear size={13} /> Per request
+                {signedIn ? (
+                  <>
+                    <Github size={13} /> Signed in
+                  </>
+                ) : (
+                  <>
+                    <Gear size={13} /> Per request
+                  </>
+                )}
               </span>
             </div>
-            <p className="settings-section-copy">
-              Jules Web sends these values with each request and discards them after the
-              response. They are never written to a URL or to server logs.
-            </p>
 
-            <div className="field">
-              <label className="label" htmlFor="settings-token">
-                GitHub token
-              </label>
-              <div className="input-with-action">
-                <input
-                  id="settings-token"
-                  className="input"
-                  type={showToken ? 'text' : 'password'}
-                  value={tokenDraft}
-                  onChange={(event) => setTokenDraft(event.target.value)}
-                  placeholder="github_pat_..."
-                  autoComplete="off"
-                  spellCheck="false"
-                />
-                <button
-                  type="button"
-                  className="icon-button input-action"
-                  onClick={() => setShowToken((value) => !value)}
-                  aria-label={showToken ? 'Hide GitHub token' : 'Show GitHub token'}
-                >
-                  {showToken ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-              <p className="hint">
-                Fine-grained token with Metadata (read), Contents, Workflows, Actions and
-                Secrets (read/write).
-              </p>
-            </div>
+            {signedIn ? (
+              <>
+                <div className="account-card">
+                  {account.avatarUrl ? (
+                    <img className="account-avatar" src={account.avatarUrl} alt="" />
+                  ) : (
+                    <span className="account-avatar account-avatar-fallback" aria-hidden="true">
+                      {String(account.login).slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="account-card-copy">
+                    <strong>{account.login}</strong>
+                    <small>{account.email || 'GitHub account'}</small>
+                  </div>
+                  <button type="button" className="button button-secondary" onClick={onSignOut}>
+                    Sign out
+                  </button>
+                </div>
 
-            <div className="field">
-              <label className="label" htmlFor="settings-key">
-                Gemini API key
-              </label>
-              <div className="input-with-action">
-                <input
-                  id="settings-key"
-                  className="input"
-                  type={showKey ? 'text' : 'password'}
-                  value={keyDraft}
-                  onChange={(event) => setKeyDraft(event.target.value)}
-                  placeholder="AIza..."
-                  autoComplete="off"
-                  spellCheck="false"
-                />
-                <button
-                  type="button"
-                  className="icon-button input-action"
-                  onClick={() => setShowKey((value) => !value)}
-                  aria-label={showKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
-                >
-                  {showKey ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-              <p className="hint">
-                Stored as the <code>GEMINI_API_KEY</code> repository secret, encrypted with
-                LibSodium sealed box before it leaves this app.
-              </p>
-            </div>
+                <p className="settings-section-copy">
+                  Your GitHub token is encrypted on the server and used only for your
+                  requests. It is not kept in this browser. Tasks run against repositories
+                  where the Jules Web GitHub App is installed.
+                </p>
 
-            <label className="switch-row">
-              <span>
-                <strong>Remember on this device</strong>
-                <small>
-                  Both values are saved in this browser&apos;s local storage when enabled.
-                </small>
-              </span>
-              <input
-                type="checkbox"
-                checked={rememberDraft}
-                onChange={(event) => setRememberDraft(event.target.checked)}
-              />
-            </label>
+                {keyField}
 
-            {rememberDraft ? (
-              <p className="settings-warning">
-                <Alert size={15} /> The saved copy is plain text. Anyone using this browser
-                profile can read it.
-              </p>
-            ) : null}
+                <label className="switch-row">
+                  <span>
+                    <strong>Remember on this device</strong>
+                    <small>
+                      The Gemini key is saved in this browser&apos;s local storage when
+                      enabled.
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={rememberDraft}
+                    onChange={(event) => setRememberDraft(event.target.checked)}
+                  />
+                </label>
 
-            {storageError ? <p className="settings-error">{storageError}</p> : null}
+                {rememberDraft ? (
+                  <p className="settings-warning">
+                    <Alert size={15} /> The saved copy is plain text. Anyone using this
+                    browser profile can read it.
+                  </p>
+                ) : null}
 
-            <div className="settings-actions">
-              <button type="button" className="button button-ghost" onClick={onForget}>
-                Forget credentials
-              </button>
-              <button type="button" className="button button-primary" onClick={handleSave}>
-                Save changes
-              </button>
-            </div>
+                {storageError ? <p className="settings-error">{storageError}</p> : null}
+
+                <div className="settings-actions">
+                  <button type="button" className="button button-ghost" onClick={onSignOut}>
+                    Sign out
+                  </button>
+                  <button type="button" className="button button-primary" onClick={handleSave}>
+                    Save changes
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="settings-signin">
+                  <div className="settings-signin-copy">
+                    <strong>Prefer a secure sign-in?</strong>
+                    <small>
+                      Use the GitHub App to avoid storing a personal token in this browser.
+                    </small>
+                  </div>
+                  <button type="button" className="button button-secondary" onClick={onSignIn}>
+                    <Github size={16} /> Sign in with GitHub
+                  </button>
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="settings-token">
+                    GitHub token
+                  </label>
+                  <div className="input-with-action">
+                    <input
+                      id="settings-token"
+                      className="input"
+                      type={showToken ? 'text' : 'password'}
+                      value={tokenDraft}
+                      onChange={(event) => setTokenDraft(event.target.value)}
+                      placeholder="github_pat_..."
+                      autoComplete="off"
+                      spellCheck="false"
+                    />
+                    <button
+                      type="button"
+                      className="icon-button input-action"
+                      onClick={() => setShowToken((value) => !value)}
+                      aria-label={showToken ? 'Hide GitHub token' : 'Show GitHub token'}
+                    >
+                      {showToken ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                  <p className="hint">
+                    Fine-grained token with Metadata (read), Contents, Pull requests,
+                    Workflows, Actions and Secrets (read/write).
+                  </p>
+                </div>
+
+                {keyField}
+
+                <label className="switch-row">
+                  <span>
+                    <strong>Remember on this device</strong>
+                    <small>
+                      Both values are saved in this browser&apos;s local storage when enabled.
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={rememberDraft}
+                    onChange={(event) => setRememberDraft(event.target.checked)}
+                  />
+                </label>
+
+                {rememberDraft ? (
+                  <p className="settings-warning">
+                    <Alert size={15} /> The saved copy is plain text. Anyone using this
+                    browser profile can read it.
+                  </p>
+                ) : null}
+
+                {storageError ? <p className="settings-error">{storageError}</p> : null}
+
+                <div className="settings-actions">
+                  <button type="button" className="button button-ghost" onClick={onForget}>
+                    Forget credentials
+                  </button>
+                  <button type="button" className="button button-primary" onClick={handleSave}>
+                    Save changes
+                  </button>
+                </div>
+              </>
+            )}
           </section>
 
           <section className="settings-section">

@@ -1,12 +1,12 @@
 # Jules Web
 
-Jules Web runs Gemini CLI on a GitHub repository through GitHub Actions. Each user supplies a GitHub fine-grained token and a Gemini API key. The server stores neither credential.
+Jules Web runs Gemini CLI on a GitHub repository through GitHub Actions. Each user can sign in with the Jules Web GitHub App (OAuth) or paste a fine-grained token, plus provide a Gemini API key. The server keeps the session and encrypts the GitHub connection token in D1; the Gemini key is stored as an encrypted repository secret.
 
 ## What it does
 
-1. Enter a GitHub token and a Gemini API key. Tick **Remember on this device** if you want both values to survive a refresh or a browser restart.
+1. Sign in with GitHub (or paste a fine-grained token) and add a Gemini API key. Tick **Remember on this device** if you want the Gemini key to survive a refresh or a browser restart. A signed-in GitHub token is stored encrypted on the server and is not kept in the browser.
 2. Pick a repository and run **Setup repo**. This writes the encrypted `GEMINI_API_KEY` repository secret and installs `.github/workflows/jules-web-agent.yml` on the repository's default branch.
-3. Write a prompt, optionally choose a model and an existing branch, and run **Run task**. The workflow edits the checkout and either opens a pull request or commits to the existing branch. The app polls the run until it finishes and links to its log.
+3. Write a prompt, optionally choose a model and an existing branch, and run **Run task**. The workflow edits the checkout and commits or pushes. The app polls the run until it finishes, then creates or updates the pull request and links to it and its log.
 
 Each chat is locked to the repository selected in it. Choosing a different repository in a chat starts a new chat with that repository; existing chats are left unchanged.
 
@@ -14,12 +14,14 @@ Each chat is locked to the repository selected in it. Choosing a different repos
 
 - Cloudflare Pages with Pages Functions (`functions/api/`), deployed as a static frontend plus a Worker.
 - React 19 and Vite for the frontend.
+- Cloudflare D1 for users, encrypted GitHub connections, sessions, and OAuth state.
+- GitHub App OAuth (PKCE) for sign-in, with optional manual fine-grained tokens.
 - `tweetnacl` and `blakejs` for LibSodium `crypto_box_seal` in the Workers runtime.
-- No database, no KV, no server-side credential storage. Remembered credentials live only in the browser's `localStorage`.
+- No KV. Remembered Gemini keys live only in the browser's `localStorage` when the user opts in.
 
 ## How it works
 
-`/api/repos` lists the repositories the token can reach. `/api/setup` writes the Gemini key as an encrypted repository secret and installs the workflow file. `/api/run` dispatches the workflow, and `/api/run-status` reports the run that dispatch started.
+`/api/auth/login` and `/api/auth/callback` handle GitHub App OAuth, and `/api/auth/me` / `/api/auth/logout` manage the session. `/api/repos` lists the repositories the token can reach. `/api/setup` writes the Gemini key as an encrypted repository secret and installs the workflow file. `/api/run` dispatches the workflow, `/api/run-status` reports the run, and `/api/run-summary` downloads the run artifact, reads its metadata, and creates or updates the pull request.
 
 ```
 Browser (React state, plus localStorage when remembered)
@@ -35,7 +37,10 @@ Browser (React state, plus localStorage when remembered)
   POST /api/run-status
                     -> GET    /repos/{owner}/{repo}/actions/workflows/jules-web-agent.yml/runs
                     -> GET    /repos/{owner}/{repo}/actions/runs/{run_id}
-```
+  POST /api/run-summary
+                    -> GET    /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts
+                    -> GET    {artifact archive URL}   (no GitHub token)
+                    -> GET|PATCH|POST /repos/{owner}/{repo}/pulls[...]
 
 `workflow_dispatch` answers `204 No Content` on success, not `200`. The function treats both as success and returns GitHub's error body unchanged when the dispatch fails.
 
@@ -93,14 +98,26 @@ Pushes to `main` deploy to the project's production branch. Pull requests create
 
 The workflow uses `npm ci` and `npx wrangler`, so the Wrangler version comes from `devDependencies` instead of a global install. The `environment.url` in the workflow points at the default `https://jules-web.pages.dev`; change it if the project uses a custom domain.
 
-## GitHub token permissions
+## GitHub App install (sign-in mode)
+
+When you sign in with the GitHub App, the app must be installed on each repository you use. Open `https://github.com/apps/jules-web-cf/installations/new`, choose `OshekharO/Ganesh-Dham` (or choose **Only select repositories** and pick it), and approve the app permissions: Metadata read, Contents read/write, Actions read/write, Secrets read/write, Workflows read/write, and Pull requests read/write.
+
+If setup fails with `403 Resource not accessible by integration` while fetching the Actions public 
+key, the app is not installed on that repository, the repository is not selected in the installation, 
+Actions is disabled for the repository, or the app's Actions/Secrets permissions have not been approved. 
+Install or select the repository, open `https://github.com/settings/installations`, choose **Jules Web 
+CF**, approve any new permissions, and enable **Actions** under the repository's Settings, Actions, 
+General. Then retry; if it persists, sign out and sign in again to refresh the app authorization.
+
+## GitHub token permissions (manual mode)
 
 Create the token under GitHub Settings, Developer settings, Personal access tokens, Fine-grained tokens. Set repository access to **Only select repositories** and pick the repositories you want to use.
 
 | Permission | Access | Why it is needed |
 | --- | --- | --- |
 | Metadata | Read-only | Lists the repositories the token can reach. |
-| Contents | Read and write | Reads the current workflow file `sha` and writes the workflow file. |
+| Contents | Read and write | Reads the current workflow file `sha`, writes the workflow file, and pushes commits. |
+| Pull requests | Read and write | Creates the pull request and updates its title/body after the run. |
 | Workflows | Read and write | GitHub requires this for any write under `.github/workflows/`. |
 | Actions | Read and write | Writes the `GEMINI_API_KEY` secret and dispatches the workflow. |
 | Secrets | Read and write | Stores the encrypted Gemini key as a repository secret. |
@@ -135,7 +152,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
     env:
       # Gemini CLI refuses to run in an untrusted directory. GitHub Actions
       # checkouts are always untrusted, so mark the workspace trusted.
@@ -150,23 +166,24 @@ jobs:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           prompt: |
             You are running in a GitHub Actions checkout of this repository.
-            Make the requested changes directly in the working tree. Do not commit or push; a later step commits and opens a pull request.
+            Make the requested changes directly in the working tree. Do not commit or push; a later step commits and the app creates the pull request.
 
             Request: ${{ inputs.user_prompt }}
           gemini_model: ${{ inputs.gemini_model }}
-      - name: Commit changes and open a pull request
+      - name: Commit changes
+        id: commit
         env:
-          GH_TOKEN: ${{ github.token }}
           USER_PROMPT: ${{ inputs.user_prompt }}
           UPDATE_BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
 
           # The action writes these into the workspace; never commit them.
-          printf '%s\n' '.gemini/' 'gemini-artifacts/' 'gha-creds-*.json' '__pycache__/' '*.pyc' 'node_modules/' >> .git/info/exclude
+          printf '%s\n' '.gemini/' 'gemini-artifacts/' 'gha-creds-*.json' '__pycache__/' '*.pyc' 'node_modules/' 'gemini-response.md' 'run-meta.json' >> .git/info/exclude
 
           if [[ -z "$(git status --porcelain)" ]]; then
             echo 'Gemini CLI made no file changes; skipping commit.'
+            echo 'committed=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -186,28 +203,51 @@ jobs:
           git add -A
           git commit -m "Apply Gemini CLI changes from run $GITHUB_RUN_ID [skip ci]"
           git push "${push_args[@]}"
-
-          if [[ -n "$UPDATE_BRANCH" ]]; then
-            echo "Committed to $branch."
-            exit 0
+          echo "Committed to $branch."
+          echo 'committed=true' >> "$GITHUB_OUTPUT"
+      - name: Write run metadata
+        if: always()
+        env:
+          INPUT_BRANCH: ${{ inputs.branch }}
+          COMMITTED: ${{ steps.commit.outputs.committed }}
+          USER_PROMPT: ${{ inputs.user_prompt }}
+          BASE_BRANCH: ${{ github.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$INPUT_BRANCH" ]]; then
+            branch="$INPUT_BRANCH"
+          else
+            branch="jules/run-$GITHUB_RUN_ID"
           fi
-
-          # Bash substring, not `head`: head closes the pipe and pipefail turns
-          # the resulting SIGPIPE into a step failure for large prompts.
+          committed="$COMMITTED"
+          if [[ -z "$committed" ]]; then
+            committed=false
+          fi
           first_line="${USER_PROMPT%%$'\n'*}"
           title="Gemini CLI: ${first_line:0:72}"
-          gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "$title" --body "This PR was created with [Jules Web](https://jules-web.pages.dev). Workflow run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          commit_sha="$(git rev-parse HEAD)"
+          jq -n \
+            --arg branch "$branch" \
+            --argjson committed "$committed" \
+            --arg title "$title" \
+            --arg base "$BASE_BRANCH" \
+            --arg sha "$commit_sha" \
+            --argjson pr null \
+            --arg pr_url "" \
+            --argjson run_id "$GITHUB_RUN_ID" \
+            '{branch: $branch, committed: $committed, prNumber: $pr, prUrl: (if $pr_url == "" then null else $pr_url end), title: $title, baseBranch: $base, commitSha: $sha, runId: $run_id}' > run-meta.json
 ```
 
 ### Commit and pull request behavior
 
-The second step runs after the CLI. It checks the working tree and commits any changes.
+The commit step runs after the CLI and pushes the branch. It does not create or update a pull request. After the run finishes, the web app reads `run-meta.json` from the workflow artifact and creates the pull request, or updates the existing pull request for that head branch, using the GitHub token the user authorized.
 
-- With **Branch to update** blank, it creates `jules/run-<run id>` and opens a new pull request.
-- With **Branch to update** set to a pull request's head branch, it checks that branch out, commits on it, and pushes. The pull request updates automatically; no new PR is opened.
-- If the CLI made no changes, the step exits without committing.
+- With **Branch to update** blank, the workflow pushes `jules/run-<run id>`; the app creates a pull request against the default branch.
+- With **Branch to update** set to a pull request's head branch, the workflow pushes that branch; the app finds the existing pull request and refreshes its title and body, or creates one if it no longer exists.
+- If the CLI made no changes, the commit step exits without committing and the app skips pull request creation.
+- The workflow keeps `contents: write` for the commit and push. It does not need `pull-requests: write` because pull request creation and updates use the token in `/api/run-summary`.
 
-The commit step excludes `.gemini/`, `gemini-artifacts/`, `gha-creds-*.json`, `__pycache__/`, `*.pyc`, and `node_modules/` so the action's own files and build artifacts are never committed.
+The commit step excludes `.gemini/`, `gemini-artifacts/`, `gha-creds-*.json`, `__pycache__/`, `*.pyc`, `node_modules/`, `gemini-response.md`, and `run-meta.json` so the action's files, build artifacts, and metadata are never committed.
 
 ### Model
 
@@ -282,7 +322,7 @@ Each step is `created` or `updated`. On failure the response carries `error`, `s
 
 The response returns `{ ok: true, repo, ref, model, branch, workflowPath, dispatchedAt }` after GitHub answers `204`. `model` is the value sent, or the workflow default when the field is blank. `dispatchedAt` is the time the dispatch was accepted, and the client passes it to `/api/run-status` to find the run. Failures use the same shape as `/api/setup`.
 
-The response returns as soon as the dispatch is accepted. The workflow then runs the CLI and, if it changed files, either commits to the supplied `branch` or creates `jules/run-<run id>` and opens a pull request. The commit log and the PR URL are printed in the Actions run log; the API does not wait for them.
+The response returns as soon as the dispatch is accepted. The workflow then runs the CLI and, if it changed files, commits to the supplied `branch` or pushes `jules/run-<run id>`. It does not create the pull request; `/api/run-summary` does that after the run finishes. The commit log is printed in the Actions run log; the API does not wait for the commit.
 
 ### `POST /api/run-status`
 
@@ -300,9 +340,10 @@ Returns `{ ok: true, run: { id, status, conclusion, event, headBranch, displayNa
 npm test
 ```
 
-- `scripts/verify-crypto.mjs` seals a message, opens it with the recipient secret key, checks the base64 round trip, and asserts the workflow template kept its GitHub expressions, the `branch` input, the `ref` checkout, and both push paths.
+- `scripts/verify-crypto.mjs` seals a message, opens it with the recipient secret key, checks the base64 round trip, and asserts the workflow template kept its GitHub expressions, the `branch` input, the `ref` checkout, both push paths, and the run metadata fields. It also asserts the workflow no longer creates or updates pull requests with `gh`.
 - `scripts/verify-api.mjs` mocks the GitHub API, runs `onRequestPost` for setup, run, and run status, decrypts the `encrypted_value` that setup sends, checks the workflow PUT carries `sha` only when the file exists, checks the model input is forwarded when set and omitted when blank, rejects a malformed model, checks that `branch` is forwarded and that bad branch names, `refs/...`, and the default branch are rejected, checks that a GitHub `403` body reaches the client unchanged, and checks that run status finds the newest dispatch after `since`, ignores older runs, filters by branch, reads a run by id, rejects malformed payloads, and passes a `403` through.
-- `scripts/verify-credentials.mjs` checks the remembered-credentials round trip, that a blocked write is reported instead of thrown, that **Forget** removes the entry, that corrupt payloads are ignored, and that an unavailable storage area never throws.
+- `scripts/verify-run-summary.mjs` builds ZIP artifacts and mocks GitHub to check the summary response, artifact downloads without a token, metadata PR short-circuiting, existing PR updates, PR creation with the metadata base branch, skipped PRs when there is no commit, and PR failures that still return the summary.
+- `scripts/verify-auth.mjs` covers the OAuth PKCE flow, encrypted token storage, hashed sessions, single-use OAuth state, session-authenticated API routes, manual token fallback, logout, and invalid sessions.
 
 ## Troubleshooting
 
@@ -310,6 +351,7 @@ npm test
 | --- | --- |
 | `401 Bad credentials` | The token is wrong, expired, or revoked. |
 | `403` on listing repositories | The token was not granted access to any repository, or Metadata is missing. |
+| `403` on setup, step `fetch the repository Actions public key` | The app is not installed or not selected on the repository, Actions is disabled for the repository, or the app's Actions/Secrets permissions are not approved. |
 | `403` on setup, step `write the GEMINI_API_KEY repository secret` | Secrets read/write is missing. |
 | `403` on setup, step `write the workflow file` | Contents or Workflows read/write is missing. |
 | `403` on run, step `dispatch the workflow` | Actions read/write is missing. |
@@ -328,12 +370,13 @@ functions/
     _crypto.js        LibSodium sealed box (not routed)
     _lib/http.js      GitHub fetch, errors, base64 helpers (not routed)
     _lib/workflow.js  Workflow template (not routed)
+    _lib/pull-request.js  Creates or updates the run's pull request (not routed)
     _lib/zip.js       Minimal ZIP reader for run artifacts (not routed)
     repos.js          POST /api/repos
     setup.js          POST /api/setup
     run.js            POST /api/run
     run-status.js     POST /api/run-status
-    run-summary.js    POST /api/run-summary (artifact summary + PR link)
+    run-summary.js    POST /api/run-summary (artifact summary, metadata, and PR create/update)
 public/
   _routes.json        Limits Function invocation to /api/*
   og.png              1200x630 social card
@@ -358,7 +401,7 @@ Files and directories under `functions/` that start with an underscore are not r
 ## Limits
 
 - This is v1: run status polling covers the run itself, not the live log. The UI polls every ten seconds until the run completes, then links to the run log for the step output.
-- **Remember on this device** writes both credentials to `localStorage` in plain text. Leave it off on shared machines; it is off by default.
-- The workflow commits to a new branch and opens a pull request, or commits to the branch named in **Branch to update**; it never pushes to the branch it was dispatched on.
-- The GitHub token is scoped to whatever the user grants it. The app asks for the five permissions above and nothing else.
+- **Remember on this device** writes the Gemini key to `localStorage` in plain text. Leave it off on shared machines; it is off by default. A signed-in GitHub token is never stored in the browser.
+- The workflow commits or pushes a branch; it does not open or update a pull request. The app creates or updates the pull request after the run finishes.
+- The GitHub token is scoped to whatever the user grants it. The app asks for the six permissions above and nothing else.
 - The frontend sends credentials over the same origin, so a deployed instance needs HTTPS, which Cloudflare Pages provides by default.

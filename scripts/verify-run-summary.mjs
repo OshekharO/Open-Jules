@@ -68,9 +68,10 @@ function buildZip(entries) {
 }
 
 const summary = '# Updated README\n\nAdded local setup steps.';
-const meta = { branch: 'jules/run-123', committed: true, prNumber: 42, prUrl: 'https://github.com/acme/repo/pull/42' };
+const summaryBytes = new TextEncoder().encode(summary);
+const meta = { branch: 'jules/run-123', committed: true, prNumber: 42, prUrl: 'https://github.com/acme/widget/pull/42' };
 const zip = buildZip([
-  ['gemini-response.md', new TextEncoder().encode(summary)],
+  ['gemini-response.md', summaryBytes],
   ['run-meta.json', new TextEncoder().encode(JSON.stringify(meta))],
 ]);
 
@@ -134,164 +135,260 @@ function buildDeflateZip(entries) {
 }
 
 const deflateZip = buildDeflateZip([
-  ['gemini-response.md', new TextEncoder().encode(summary)],
+  ['gemini-response.md', summaryBytes],
   ['run-meta.json', new TextEncoder().encode(JSON.stringify(meta))],
 ]);
 const deflateEntries = await readZipEntries(new Uint8Array(deflateZip));
 assert.equal(decoder.decode(deflateEntries.get('gemini-response.md')), summary);
 assert.deepEqual(JSON.parse(decoder.decode(deflateEntries.get('run-meta.json'))), meta);
 
-const originalFetch = globalThis.fetch;
-const archiveCalls = [];
-globalThis.fetch = async (url, init) => {
-  if (String(url).includes('/actions/runs/1/artifacts')) {
-    return new Response(JSON.stringify({
-      artifacts: [{ name: 'jules-web-run', archive_download_url: 'https://example.com/run.zip' }],
-    }), { status: 200, headers: { 'content-type': 'application/json' } });
-  }
-  if (String(url) === 'https://example.com/run.zip') {
-    archiveCalls.push(init?.headers);
-    return new Response(zip, { status: 200 });
-  }
-  throw new Error(`Unexpected fetch: ${url}`);
-};
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
 
-const response = await onRequestPost({
-  request: { json: async () => ({ repo: 'acme/widget', runId: 1, userToken: 'token' }) },
-});
-const body = await response.json();
-assert.equal(response.status, 200);
-assert.equal(body.ok, true);
-assert.equal(body.summary, summary);
-assert.equal(body.meta.branch, 'jules/run-123');
-assert.equal(body.meta.prNumber, 42);
-  assert.equal(
-    archiveCalls.length,
-    1,
-    'artifact is downloaded once',
-  );
+function artifactZip(runId, payload) {
+  return buildZip([
+    ['gemini-response.md', summaryBytes],
+    ['run-meta.json', new TextEncoder().encode(JSON.stringify(payload))],
+  ]);
+}
+
+const originalFetch = globalThis.fetch;
+
+function parseBody(init) {
+  if (!init?.body) return {};
+  const raw = typeof init.body === 'string' ? init.body : JSON.stringify(init.body);
+  return JSON.parse(raw);
+}
+
+function makeFetch({ runId, zipBody, pulls = [], pullResponse, createResponse, repoResponse }) {
+  const posted = [];
+  return {
+    posted,
+    fetch: async (url, init) => {
+      const value = String(url);
+      const method = init?.method || 'GET';
+
+      if (value.includes(`/actions/runs/${runId}/artifacts`)) {
+        return jsonResponse({
+          artifacts: [{ name: 'jules-web-run', archive_download_url: `https://example.com/run${runId}.zip` }],
+        });
+      }
+      if (value === `https://example.com/run${runId}.zip`) return new Response(zipBody, { status: 200 });
+      if (value.includes('/pulls?')) return jsonResponse(pulls);
+      if (value.endsWith('/pulls') && method === 'POST') {
+        posted.push(parseBody(init));
+        return createResponse || jsonResponse({ number: 99, html_url: 'https://github.com/acme/widget/pull/99' }, 201);
+      }
+      if (value.includes('/pulls/') && method === 'PATCH') {
+        posted.push(parseBody(init));
+        return pullResponse || jsonResponse({ number: 77, html_url: 'https://github.com/acme/widget/pull/77' });
+      }
+      if (value === 'https://api.github.com/repos/acme/widget') {
+        return repoResponse || jsonResponse({ default_branch: 'main' });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${value}`);
+    },
+  };
+}
+
+async function postRun({ runId, payload, branch, zipBody, pulls = [], pullResponse, createResponse, repoResponse }) {
+  const mock = makeFetch({ runId, zipBody: zipBody || artifactZip(runId, payload), pulls, pullResponse, createResponse, repoResponse });
+  globalThis.fetch = mock.fetch;
+  const response = await onRequestPost({
+    request: {
+      json: async () => ({ repo: 'acme/widget', runId, userToken: 'token', branch }),
+    },
+  });
+  return { response, body: await response.json(), posted: mock.posted };
+}
+
+// Pre-signed storage artifact downloads must not forward the GitHub token.
+{
+  const mock = makeFetch({ runId: 1, zipBody: zip, pulls: [] });
+  globalThis.fetch = mock.fetch;
+  const response = await onRequestPost({
+    request: { json: async () => ({ repo: 'acme/widget', runId: 1, userToken: 'token' }) },
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.summary, summary);
+  assert.equal(body.meta.branch, 'jules/run-123');
+  assert.equal(body.meta.prNumber, 42);
+  assert.equal(body.meta.prUrl, 'https://github.com/acme/widget/pull/42');
+  assert.equal(mock.posted.length, 0, 'metadata PR short-circuits API calls');
+
+  // The archive URL redirects to pre-signed storage, which rejects GitHub's
+  // bearer token; send no credentials to it.
+  const archiveCalls = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/actions/runs/1/artifacts')) {
+      return jsonResponse({
+        artifacts: [{ name: 'jules-web-run', archive_download_url: 'https://example.com/run.zip' }],
+      });
+    }
+    if (String(url) === 'https://example.com/run.zip') {
+      archiveCalls.push(init?.headers);
+      return new Response(zip, { status: 200 });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+  const archiveResponse = await onRequestPost({
+    request: { json: async () => ({ repo: 'acme/widget', runId: 1, userToken: 'token' }) },
+  });
+  assert.equal(archiveResponse.status, 200);
   const archiveHeaders = archiveCalls[0] || {};
   assert(
     !archiveHeaders.authorization && !archiveHeaders.Authorization,
     'artifact download must not forward the GitHub token',
   );
+}
+
+// GitHub API artifact URLs require the user token; pre-signed storage URLs do not.
+{
+  const archiveCalls = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('/actions/runs/1/artifacts')) {
+      return jsonResponse({
+        artifacts: [{
+          name: 'jules-web-run',
+          archive_download_url: 'https://api.github.com/repos/acme/widget/actions/artifacts/1/zip',
+        }],
+      });
+    }
+    if (String(url) === 'https://api.github.com/repos/acme/widget/actions/artifacts/1/zip') {
+      archiveCalls.push(init?.headers);
+      return new Response(zip, { status: 200 });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+  const response = await onRequestPost({
+    request: { json: async () => ({ repo: 'acme/widget', runId: 1, userToken: 'token' }) },
+  });
+  assert.equal(response.status, 200);
+  assert.equal((archiveCalls[0] || {}).authorization, 'Bearer token');
+}
 
 // Fallback: no run-meta.json at all, but the run's head branch has a PR.
-const fallbackZip = buildZip([['gemini-response.md', new TextEncoder().encode(summary)]]);
-
-globalThis.fetch = async (url) => {
-  const value = String(url);
-  if (value.includes('/actions/runs/2/artifacts')) {
-    return new Response(JSON.stringify({
-      artifacts: [{ name: 'jules-web-run', archive_download_url: 'https://example.com/run2.zip' }],
-    }), { status: 200, headers: { 'content-type': 'application/json' } });
-  }
-  if (value === 'https://example.com/run2.zip') {
-    return new Response(fallbackZip, { status: 200 });
-  }
-  if (value.includes('/pulls?')) {
-    return new Response(JSON.stringify([
-      { number: 77, html_url: 'https://github.com/acme/widget/pull/77', head: { ref: 'jules/run-456' } },
-    ]), { status: 200, headers: { 'content-type': 'application/json' } });
-  }
-  throw new Error(`Unexpected fetch: ${value}`);
-};
-
-const fallbackResponse = await onRequestPost({
-  request: {
-    json: async () => ({
-      repo: 'acme/widget',
-      runId: 2,
-      userToken: 'token',
-      branch: 'jules/run-456',
-    }),
-  },
-});
-const fallbackBody = await fallbackResponse.json();
-assert.equal(fallbackResponse.status, 200);
-assert.equal(fallbackBody.summary, summary);
-assert.equal(fallbackBody.meta.prNumber, 77, 'fallback fills prNumber from the branch PR');
-assert.equal(
-  fallbackBody.meta.prUrl,
-  'https://github.com/acme/widget/pull/77',
-  'fallback fills prUrl from the branch PR',
-);
+{
+  const fallbackZip = buildZip([['gemini-response.md', summaryBytes]]);
+  const result = await postRun({
+    runId: 2,
+    payload: null,
+    branch: 'jules/run-456',
+    zipBody: fallbackZip,
+    pulls: [{ number: 77, html_url: 'https://github.com/acme/widget/pull/77', head: { ref: 'jules/run-456' } }],
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.summary, summary);
+  assert.equal(result.body.meta.prNumber, 77, 'fallback fills prNumber from the branch PR');
+  assert.equal(
+    result.body.meta.prUrl,
+    'https://github.com/acme/widget/pull/77',
+    'fallback fills prUrl from the branch PR',
+  );
+  assert.equal(result.posted.length, 1, 'existing PR body is refreshed');
+  assert.equal(result.posted[0].body, result.body.summary + '\n\n---\n\nWorkflow run: https://github.com/acme/widget/actions/runs/2\n');
+}
 
 // Existing PR URL in metadata must short-circuit the extra lookup.
-globalThis.fetch = async (url) => {
-  const value = String(url);
-  if (value.includes('/actions/runs/3/artifacts')) {
-    return new Response(JSON.stringify({
-      artifacts: [{ name: 'jules-web-run', archive_download_url: 'https://example.com/run3.zip' }],
-    }), { status: 200, headers: { 'content-type': 'application/json' } });
-  }
-  if (value === 'https://example.com/run3.zip') {
-    return new Response(buildZip([
-      ['gemini-response.md', new TextEncoder().encode(summary)],
-      ['run-meta.json', new TextEncoder().encode(JSON.stringify({
-        branch: 'jules/run-789', committed: true, prNumber: 88, prUrl: 'https://github.com/acme/widget/pull/88',
-      }))],
-    ]), { status: 200 });
-  }
-  if (value.includes('/pulls?')) throw new Error('Should not query pulls when metadata has a PR');
-  throw new Error(`Unexpected fetch: ${value}`);
-};
-
-const shortCircuitResponse = await onRequestPost({
-  request: {
-    json: async () => ({ repo: 'acme/widget', runId: 3, userToken: 'token', branch: 'jules/run-789' }),
-  },
-});
-const shortCircuitBody = await shortCircuitResponse.json();
-assert.equal(shortCircuitBody.meta.prNumber, 88, 'keeps metadata PR number');
-assert.equal(
-  shortCircuitBody.meta.prUrl,
-  'https://github.com/acme/widget/pull/88',
-  'keeps metadata PR url',
-);
+{
+  const result = await postRun({
+    runId: 3,
+    payload: { branch: 'jules/run-789', committed: true, prNumber: 88, prUrl: 'https://github.com/acme/widget/pull/88' },
+    branch: 'jules/run-789',
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.meta.prNumber, 88, 'keeps metadata PR number');
+  assert.equal(
+    result.body.meta.prUrl,
+    'https://github.com/acme/widget/pull/88',
+    'keeps metadata PR url',
+  );
+  assert.equal(result.posted.length, 0, 'metadata PR short-circuits API calls');
+}
 
 // The workflow branch in run-meta.json is authoritative when it has no PR URL.
-globalThis.fetch = async (url) => {
-  const value = String(url);
-  if (value.includes('/actions/runs/4/artifacts')) {
-    return new Response(JSON.stringify({
-      artifacts: [{ name: 'jules-web-run', archive_download_url: 'https://example.com/run4.zip' }],
-    }), { status: 200, headers: { 'content-type': 'application/json' } });
-  }
-  if (value === 'https://example.com/run4.zip') {
-    return new Response(buildZip([
-      ['gemini-response.md', new TextEncoder().encode(summary)],
-      ['run-meta.json', new TextEncoder().encode(JSON.stringify({
-        branch: 'jules/run-999', committed: true, prNumber: null, prUrl: null,
-      }))],
-    ]), { status: 200 });
-  }
-  if (value.includes('/pulls?')) {
-    return new Response(JSON.stringify([
-      { number: 78, html_url: 'https://github.com/acme/widget/pull/78', head: { ref: 'jules/run-999' } },
-    ]), { status: 200, headers: { 'content-type': 'application/json' } });
-  }
-  throw new Error(`Unexpected fetch: ${value}`);
-};
+{
+  const result = await postRun({
+    runId: 4,
+    payload: { branch: 'jules/run-999', committed: true, prNumber: null, prUrl: null },
+    branch: 'main',
+    pulls: [{ number: 78, html_url: 'https://github.com/acme/widget/pull/78', head: { ref: 'jules/run-999' } }],
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.meta.prNumber, 78, 'falls back to the PR for the workflow branch');
+  assert.equal(
+    result.body.meta.prUrl,
+    'https://github.com/acme/widget/pull/78',
+    'falls back to the PR URL for the workflow branch',
+  );
+  assert.equal(result.posted.length, 1, 'existing PR body is refreshed');
+}
 
-const metaBranchResponse = await onRequestPost({
-  request: {
-    json: async () => ({
-      repo: 'acme/widget',
-      runId: 4,
-      userToken: 'token',
-      branch: 'main',
-    }),
-  },
-});
-const metaBranchBody = await metaBranchResponse.json();
-assert.equal(metaBranchResponse.status, 200);
-assert.equal(metaBranchBody.meta.prNumber, 78, 'falls back to the PR for the workflow branch');
-assert.equal(
-  metaBranchBody.meta.prUrl,
-  'https://github.com/acme/widget/pull/78',
-  'falls back to the PR URL for the workflow branch',
-);
+// No commit means no PR.
+{
+  const result = await postRun({
+    runId: 5,
+    payload: { branch: 'jules/run-5', committed: false, prNumber: null, prUrl: null },
+    branch: 'jules/run-5',
+    pulls: [],
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.summary, summary);
+  assert.equal(result.body.meta.prNumber, null);
+  assert.equal(result.body.meta.prUrl, null);
+  assert.equal(result.body.meta.prSkipped, true, 'skips PR creation when there is no commit');
+  assert.equal(result.posted.length, 0, 'no PR calls when there is no commit');
+}
+
+// Create the PR when the branch has none, using the metadata base branch.
+{
+  const result = await postRun({
+    runId: 6,
+    payload: {
+      branch: 'jules/run-6',
+      committed: true,
+      prNumber: null,
+      prUrl: null,
+      title: 'Gemini CLI: Add tests',
+      baseBranch: 'main',
+    },
+    branch: 'jules/run-6',
+    pulls: [],
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.meta.prNumber, 99, 'creates the pull request');
+  assert.equal(
+    result.body.meta.prUrl,
+    'https://github.com/acme/widget/pull/99',
+    'returns the created pull request URL',
+  );
+  assert.equal(result.posted.length, 1, 'posts one pull request');
+  assert.equal(result.posted[0].head, 'jules/run-6');
+  assert.equal(result.posted[0].base, 'main');
+  assert.equal(result.posted[0].title, 'Gemini CLI: Add tests');
+  assert.match(result.posted[0].body, /Workflow run: https:\/\/github.com\/acme\/widget\/actions\/runs\/6/);
+}
+
+// A failed default-branch lookup must not fail the summary.
+{
+  const result = await postRun({
+    runId: 7,
+    payload: { branch: 'jules/run-7', committed: true, prNumber: null, prUrl: null },
+    branch: 'jules/run-7',
+    pulls: [],
+    repoResponse: jsonResponse({ message: 'boom' }, 500),
+  });
+  assert.equal(result.response.status, 200, 'summary still returns');
+  assert.equal(result.body.summary, summary);
+  assert.equal(result.body.meta.prNumber, null);
+  assert.match(result.body.meta.prError, /Look up the default branch failed/);
+}
 
 globalThis.fetch = originalFetch;
 console.log('ZIP AND SUMMARY TEST PASSED');

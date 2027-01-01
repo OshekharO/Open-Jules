@@ -88,17 +88,33 @@ async function readErrorDetail(response) {
   };
 }
 
+const GITHUB_STATUS_HINTS = {
+  401: 'Check that the GitHub token is valid and has not expired.',
+  403: 'GitHub denied the request. Check the repository access and the Jules Web GitHub App permissions.',
+  404: 'GitHub could not find the repository, or the app does not have access to it. Check the owner/name and install or grant access to the Jules Web GitHub App.',
+  410: 'The repository or GitHub App installation is no longer available.',
+  422: 'GitHub rejected the request. Check the repository, default branch, and workflow permissions.',
+  429: 'GitHub rate-limited the request. Wait a minute and try again.',
+};
+
 /**
  * Builds a client-facing failure that keeps GitHub's status code, message and raw
- * body, so a missing token permission is actionable in the UI.
+ * body, so a missing token permission is actionable in the UI. Do not collapse
+ * 404/403/422 into 502: those are actionable GitHub responses, not gateway
+ * failures, and Cloudflare replaces opaque 502 bodies with its own error page.
  */
-export async function githubFailure(action, response) {
+export async function githubFailure(action, response, hintOverride) {
   const detail = await readErrorDetail(response);
-  return fail(`GitHub rejected the request to ${action}.`, response.status === 401 ? 401 : 502, {
+  const status = detail.status;
+  const mappedStatus = status === 401 || (status >= 400 && status < 500)
+    ? status
+    : 502;
+  return fail(`GitHub rejected the request to ${action}.`, mappedStatus, {
     step: action,
     githubStatus: detail.status,
     githubMessage: detail.message,
     githubBody: detail.body,
+    hint: hintOverride || GITHUB_STATUS_HINTS[status] || '',
   });
 }
 

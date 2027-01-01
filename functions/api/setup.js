@@ -1,4 +1,5 @@
 import { cryptoBoxSeal } from './_crypto.js';
+import { authFailure, resolveGithubToken } from './_lib/auth.js';
 import {
   base64ToBytes,
   bytesToBase64,
@@ -9,12 +10,12 @@ import {
   json,
   parseRepoSlug,
   readJson,
-  requireToken,
   textToBase64,
 } from './_lib/http.js';
 import { WORKFLOW_PATH, WORKFLOW_YAML } from './_lib/workflow.js';
 
 const SECRET_NAME = 'GEMINI_API_KEY';
+const GITHUB_APP_INSTALL_URL = 'https://github.com/apps/jules-web-cf/installations/new';
 
 async function setupRequest(context) {
   const body = await readJson(context.request);
@@ -23,8 +24,9 @@ async function setupRequest(context) {
   const slug = parseRepoSlug(body.repo);
   if (!slug) return fail('repo must use the "owner/name" form.', 400);
 
-  const token = requireToken(body.userToken);
-  if (!token) return fail('Missing GitHub token.', 400);
+  const resolved = await resolveGithubToken(context, body);
+  if (!resolved.token) return authFailure(resolved);
+  const token = resolved.token;
 
   const geminiKey = typeof body.geminiKey === 'string' ? body.geminiKey.trim() : '';
   if (!geminiKey) return fail('Missing Gemini API key.', 400);
@@ -40,7 +42,12 @@ async function setupRequest(context) {
 
   // GitHub rejects plaintext secret values: fetch the repo key, seal the value, send it back.
   const publicKeyResponse = await githubFetch(token, `${repoPath}/actions/secrets/public-key`);
-  if (!publicKeyResponse.ok) return githubFailure('fetch the repository Actions public key', publicKeyResponse);
+  if (!publicKeyResponse.ok) {
+    const hint = publicKeyResponse.status === 403
+      ? `The Jules Web GitHub App must be installed on this repository with Actions and Secrets read/write approved, and the repository must have Actions enabled. If the app is installed, approve any new permissions in GitHub Settings, Installations, Jules Web CF, then retry: ${GITHUB_APP_INSTALL_URL}`
+      : '';
+    return githubFailure('fetch the repository Actions public key', publicKeyResponse, hint);
+  }
   const publicKey = await publicKeyResponse.json();
   if (typeof publicKey.key !== 'string' || typeof publicKey.key_id !== 'string') {
     return fail('GitHub returned a malformed Actions public key.', 502);
