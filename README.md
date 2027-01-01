@@ -2,10 +2,6 @@
 
 Jules Web runs Gemini CLI on a GitHub repository through GitHub Actions. Each user supplies a GitHub fine-grained token and a Gemini API key. The server stores neither credential.
 
-## Domains and SEO
-
-The app is served from `https://jules-web.cv/` (canonical) and `https://jules-web.pages.dev/` (the Pages default). Both return the same HTML, which declares the `.cv` canonical, Open Graph/Twitter cards, and schema.org markup (`SoftwareApplication`, `Organization`, `WebSite`, and `FAQPage`) for search and answer/AI crawlers. `public/` also ships `robots.txt`, `sitemap.xml`, `llms.txt` (a concise summary for AI crawlers), and `og.png` (1200x630 social card). If the primary domain changes, update the canonical URL and the sitemap in `index.html` and `public/sitemap.xml` together.
-
 ## What it does
 
 1. Enter a GitHub token and a Gemini API key. Tick **Remember on this device** if you want both values to survive a refresh or a browser restart.
