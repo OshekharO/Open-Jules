@@ -49,9 +49,10 @@ async function onRequestPostRaw(context) {
     return fail('This run has no captured response. Update the workflow and re-run setup.', 404);
   }
 
+  // The archive URL redirects to pre-signed storage, which rejects GitHub's
+  // bearer token; send no credentials to it.
   const archiveResponse = await fetch(artifact.archive_download_url, {
     headers: {
-      authorization: `Bearer ${token}`,
       accept: '*/*',
       'user-agent': 'jules-web',
     },
@@ -98,7 +99,7 @@ async function resolvePullRequest(slug, repoPath, token, meta, branch) {
   const resolved = meta && typeof meta === 'object' ? { ...meta } : {};
   if (resolved.prUrl) return resolved;
 
-  const headBranch = branch || resolved.branch;
+  const headBranch = resolved.branch || branch;
   if (!headBranch) return resolved;
 
   const response = await githubFetch(token, `${repoPath}/pulls?state=all&per_page=100`);

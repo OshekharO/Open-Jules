@@ -202,23 +202,47 @@ export default function App() {
     [],
   );
 
+  const fetchRunBranch = useCallback(
+    async (repoFullName, runId, tokenValue, branch) => {
+      try {
+        const data = await postJson('/api/run-branch', {
+          repo: repoFullName,
+          runId,
+          userToken: tokenValue,
+          branch,
+        });
+        if (data && data.ok && data.branch) return data.branch;
+      } catch {
+        // Fall through to the summary metadata.
+      }
+      return null;
+    },
+    [],
+  );
+
   const appendRunSummary = useCallback(
     async (chatId, repoFullName, run, tokenValue) => {
+      const branch = run.branch || `jules/run-${run.id}`;
       const result = await fetchRunSummary(
         repoFullName,
         run.id,
         tokenValue,
-        run.headBranch,
+        branch,
       );
       const data = result.data;
       const meta = data?.meta || null;
       const summary = typeof data?.summary === 'string' ? data.summary.trim() : '';
 
-      if (meta?.committed && meta.branch) {
-        rememberBranch(repoFullName, meta.branch);
+      let resolvedBranch = meta?.branch;
+      if (!resolvedBranch) {
+        resolvedBranch = await fetchRunBranch(repoFullName, run.id, tokenValue, branch);
+      }
+
+      if (resolvedBranch) {
+        rememberBranch(repoFullName, resolvedBranch);
         updateChat(chatId, (chat) => ({
           ...chat,
-          branch: meta.branch,
+          branch: resolvedBranch,
           branchTouched: false,
           updatedAt: new Date().toISOString(),
         }));
@@ -254,7 +278,7 @@ export default function App() {
 
       return { appended: true };
     },
-    [fetchRunSummary, updateChat],
+    [fetchRunSummary, fetchRunBranch, updateChat],
   );
 
   const pollRun = useCallback(
@@ -291,9 +315,13 @@ export default function App() {
                 run,
                 error: null,
               };
-              replaceMessage(chatId, messageId, { run: finalRun });
+              // Persist the workflow branch and append the summary before the
+              // run reports success, so the next message cannot dispatch with a
+              // stale/empty branch.
               const summary = await appendRunSummary(chatId, repoFullName, run, tokenValue);
-              if (!summary.appended) {
+              if (summary.appended) {
+                replaceMessage(chatId, messageId, { run: finalRun });
+              } else {
                 replaceMessage(chatId, messageId, {
                   run: { ...finalRun, summaryError: summary.message },
                 });

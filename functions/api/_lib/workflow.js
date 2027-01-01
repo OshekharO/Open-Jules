@@ -79,12 +79,12 @@ jobs:
           {
             if [[ -s gemini-response.md ]]; then
               cat gemini-response.md
-              printf '\n\n'
+              printf '\\n\\n'
             else
-              printf '%s\n' 'No Gemini summary was available.'
-              printf '\n\n'
+              printf '%s\\n' 'No Gemini summary was available.'
+              printf '\\n\\n'
             fi
-            printf 'This PR was created with [Jules Web](https://jules-web.pages.dev). Workflow run: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf 'This PR was created with [Jules Web](https://jules-web.pages.dev). Workflow run: https://github.com/%s/actions/runs/%s\\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > pr-body.md
 
           git config user.name 'OshekharO'
