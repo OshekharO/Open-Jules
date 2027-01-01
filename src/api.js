@@ -1,7 +1,11 @@
 const NETWORK_ERROR =
   'Could not reach the Jules Web API. Check that the Pages Functions are running.';
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export async function postJson(path, payload) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
   let response;
   try {
     response = await fetch(path, {
@@ -9,9 +13,17 @@ export async function postJson(path, payload) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
       cache: 'no-store',
+      signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
+    if (error && error.name === 'AbortError') {
+      const timeout = new Error('The API took too long to respond. Try again.');
+      timeout.timeout = true;
+      throw timeout;
+    }
     throw new Error(NETWORK_ERROR);
+  } finally {
+    clearTimeout(timer);
   }
 
   let data = null;

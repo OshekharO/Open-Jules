@@ -2,6 +2,7 @@ import {
   fail,
   githubFailure,
   githubFetch,
+  handleRoute,
   json,
   parseRepoSlug,
   readJson,
@@ -15,7 +16,7 @@ const MAX_BRANCH_LENGTH = 255;
 // before the dispatch timestamp as well.
 const CLOCK_SKEW_MS = 30_000;
 
-export async function onRequestPost(context) {
+async function statusRequest(context) {
   const body = await readJson(context.request);
   if (!body) {
     return fail('Expected a JSON body with { repo, userToken, since?, runId?, branch? }.', 400);
@@ -71,6 +72,8 @@ export async function onRequestPost(context) {
 
   return json({ ok: true, run: match ? mapRun(match) : null });
 }
+
+export const onRequestPost = handleRoute(statusRequest);
 
 /** null when absent, false when present but unusable. */
 function readRunId(value) {

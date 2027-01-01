@@ -3,13 +3,165 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0d0c0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f1ea" media="(prefers-color-scheme: light)" />
+
+    <title>Jules Web — Open-Source Jules Alternative for GitHub</title>
     <meta
       name="description"
-      content="Run Gemini CLI on your repository from the browser. Jules Web dispatches a GitHub Actions run, commits any changes, and opens a pull request. Your GitHub token and Gemini key are used per request and never logged."
+      content="Jules Web is an open-source, self-hostable alternative to Google Jules: chat, run Gemini CLI tasks on GitHub repos through Actions, and review the pull request."
     />
+    <meta
+      name="keywords"
+      content="Jules alternative, open source Jules, Gemini CLI, GitHub Actions, autonomous coding agent, pull request, self-hosted AI"
+    />
+    <meta name="author" content="Jules Web contributors" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="google-site-verification" content="uvV4hC0ECSZ131ZoeiQwcH-IUUMOM0CTiNNYZUtMxXw" />
+    <link rel="canonical" href="https://jules-web.cv/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Jules Web</title>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Jules Web" />
+    <meta
+      property="og:title"
+      content="Jules Web — Open-Source Jules Alternative for GitHub"
+    />
+    <meta
+      property="og:description"
+      content="Chat, run Gemini CLI tasks on GitHub repositories through Actions, and review the pull request. An open-source alternative to Google Jules."
+    />
+    <meta property="og:url" content="https://jules-web.cv/" />
+    <meta property="og:image" content="https://jules-web.cv/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Jules Web runs Gemini CLI on GitHub repositories and opens pull requests."
+    />
+    <meta property="og:locale" content="en_US" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Jules Web — Open-Source Jules Alternative for GitHub"
+    />
+    <meta
+      name="twitter:description"
+      content="Chat, run Gemini CLI tasks on GitHub repositories through Actions, and review the pull request."
+    />
+    <meta name="twitter:image" content="https://jules-web.cv/og.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://jules-web.cv/#app",
+            "name": "Jules Web",
+            "description": "An open-source web app that dispatches Gemini CLI tasks to GitHub repositories through GitHub Actions and links the resulting commit or pull request.",
+            "url": "https://jules-web.cv/",
+            "image": "https://jules-web.cv/og.png",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Web",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "featureList": [
+              "Chat-based task prompts",
+              "GitHub repository picker",
+              "Gemini CLI runs through GitHub Actions",
+              "Commit or pull request output",
+              "Run status polling and summaries",
+              "Credentials kept in the browser"
+            ],
+            "author": { "@id": "https://jules-web.cv/#organization" },
+            "publisher": { "@id": "https://jules-web.cv/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://jules-web.cv/#organization",
+            "name": "Jules Web",
+            "url": "https://jules-web.cv/",
+            "sameAs": ["https://github.com/OshekharO/Open-Jules"],
+            "areaServed": "Worldwide"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://jules-web.cv/#website",
+            "url": "https://jules-web.cv/",
+            "name": "Jules Web",
+            "publisher": { "@id": "https://jules-web.cv/#organization" }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://jules-web.cv/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is Jules Web?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Jules Web is an open-source, self-hostable web app that turns a chat prompt into a GitHub change. It picks a repository, runs Gemini CLI through GitHub Actions, and opens a pull request or commits to a branch, then shows the run summary and links."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Jules Web an open-source alternative to Google Jules?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Jules Web is an independent open-source tool and is not affiliated with Google. It runs Gemini CLI in GitHub Actions with your own GitHub token and Gemini API key, rather than using Google's Jules service."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What do I need to use Jules Web?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A GitHub personal access token with access to the repository and a Gemini API key. The app has no user accounts or database; remembered credentials stay in this browser's local storage."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does a Jules Web run work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Setup stores the Gemini key as an encrypted GitHub repository secret and installs the workflow. Run dispatches a workflow_dispatch event; the agent edits the checkout and commits or opens a pull request. The app polls the run and shows the summary and links when it finishes."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Are my credentials and code safe with Jules Web?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The app has no database or server-side accounts. Your GitHub token is used per request and remembered credentials stay in your browser. Setup stores the Gemini key as an encrypted GitHub repository secret. The agent runs in GitHub Actions with your repository access, so review the diff and pull request before merging."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
+    <script>
+      try {
+        var stored = localStorage.getItem('jules-web.theme.v1') || 'system';
+        var dark =
+          stored === 'dark' ||
+          (stored === 'system' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (error) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

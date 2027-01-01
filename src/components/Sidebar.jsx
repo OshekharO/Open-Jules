@@ -1,0 +1,105 @@
+import { useEffect } from 'react';
+import { formatRelativeTime } from '../chats.js';
+import { Clock, Gear, Lock, Plus, Sparkle, Trash } from './Icons.jsx';
+
+export default function Sidebar({
+  chats,
+  activeChatId,
+  onSelectChat,
+  onNewChat,
+  onDeleteChat,
+  onOpenSettings,
+  sidebarOpen,
+  onCloseSidebar,
+  chatStorageError,
+}) {
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onCloseSidebar();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen, onCloseSidebar]);
+
+  return (
+    <>
+      <div
+        className={`sidebar-backdrop ${sidebarOpen ? 'is-visible' : ''}`}
+        onClick={onCloseSidebar}
+        aria-hidden="true"
+      />
+      <aside className={`sidebar ${sidebarOpen ? 'is-open' : ''}`} aria-label="Chats">
+        <div className="sidebar-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <Sparkle size={21} />
+          </span>
+          <span className="brand-text">
+            <strong>Jules Web</strong>
+            <small>Run agents on your repo</small>
+          </span>
+        </div>
+
+        <button type="button" className="new-chat" onClick={onNewChat}>
+          <Plus size={18} />
+          New chat
+        </button>
+
+        <div className="chat-list-head">
+          <span>Chats</span>
+          <span>{chats.length}</span>
+        </div>
+
+        <nav className="chat-list" aria-label="Chat history">
+          {chats.length === 0 ? (
+            <p className="chat-list-empty">No chats yet.</p>
+          ) : (
+            chats.map((chat) => (
+              <div
+                key={chat.id}
+                className={`chat-item ${chat.id === activeChatId ? 'is-active' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="chat-item-main"
+                  onClick={() => onSelectChat(chat.id)}
+                  aria-current={chat.id === activeChatId ? 'page' : undefined}
+                >
+                  <span className="chat-item-title" title={chat.title}>
+                    {chat.title}
+                  </span>
+                  <span className="chat-item-time">
+                    <Clock size={12} />
+                    {formatRelativeTime(chat.updatedAt)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="chat-item-delete"
+                  onClick={(event) => onDeleteChat(chat.id, event)}
+                  aria-label={`Delete chat ${chat.title}`}
+                  title="Delete chat"
+                >
+                  <Trash size={14} />
+                </button>
+              </div>
+            ))
+          )}
+        </nav>
+
+        <div className="sidebar-footer">
+          {chatStorageError ? (
+            <p className="sidebar-storage-warning">{chatStorageError}</p>
+          ) : null}
+          <p className="sidebar-note">
+            <Lock size={13} /> Credentials stay in this browser
+          </p>
+          <button type="button" className="settings-button" onClick={onOpenSettings}>
+            <Gear size={18} />
+            Settings
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}

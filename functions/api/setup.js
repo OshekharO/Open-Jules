@@ -5,6 +5,7 @@ import {
   fail,
   githubFailure,
   githubFetch,
+  handleRoute,
   json,
   parseRepoSlug,
   readJson,
@@ -15,7 +16,7 @@ import { WORKFLOW_PATH, WORKFLOW_YAML } from './_lib/workflow.js';
 
 const SECRET_NAME = 'GEMINI_API_KEY';
 
-export async function onRequestPost(context) {
+async function setupRequest(context) {
   const body = await readJson(context.request);
   if (!body) return fail('Expected a JSON body with { repo, userToken, geminiKey }.', 400);
 
@@ -89,3 +90,5 @@ export async function onRequestPost(context) {
     },
   });
 }
+
+export const onRequestPost = handleRoute(setupRequest);

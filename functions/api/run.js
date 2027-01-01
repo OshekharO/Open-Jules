@@ -2,6 +2,7 @@ import {
   fail,
   githubFailure,
   githubFetch,
+  handleRoute,
   json,
   parseRepoSlug,
   readJson,
@@ -16,7 +17,7 @@ const MODEL_PATTERN = /^[A-Za-z0-9._:-]+$/;
 const MAX_BRANCH_LENGTH = 255;
 const BRANCH_PATTERN = /^(?!-)[A-Za-z0-9._/-]+$/;
 
-export async function onRequestPost(context) {
+async function runRequest(context) {
   const body = await readJson(context.request);
   if (!body) {
     return fail('Expected a JSON body with { repo, prompt, userToken, model?, branch? }.', 400);
@@ -94,3 +95,5 @@ export async function onRequestPost(context) {
 
   return githubFailure('dispatch the workflow', dispatchResponse);
 }
+
+export const onRequestPost = handleRoute(runRequest);

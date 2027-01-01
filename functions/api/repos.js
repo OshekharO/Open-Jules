@@ -1,4 +1,4 @@
-import { fail, githubFailure, githubFetch, json, readJson, requireToken } from './_lib/http.js';
+import { fail, githubFailure, githubFetch, handleRoute, json, readJson, requireToken } from './_lib/http.js';
 
 const PER_PAGE = 100;
 const MAX_PAGES = 5;
@@ -39,7 +39,7 @@ async function listRepos(token) {
   return json({ ok: true, repos });
 }
 
-export async function onRequestGet(context) {
+async function onRequestGetRaw(context) {
   // The UI uses POST so the token never travels in a URL. GET with a header is
   // supported for direct API use.
   const token = requireToken(context.request.headers.get('x-github-token'));
@@ -47,7 +47,7 @@ export async function onRequestGet(context) {
   return listRepos(token);
 }
 
-export async function onRequestPost(context) {
+async function onRequestPostRaw(context) {
   const body = await readJson(context.request);
   if (!body) return fail('Expected a JSON body with { userToken }.', 400);
 
@@ -57,6 +57,10 @@ export async function onRequestPost(context) {
   return listRepos(token);
 }
 
-export async function onRequest(context) {
+async function onRequestRaw(context) {
   return fail('Use POST with a JSON body, or GET with an x-github-token header.', 405);
 }
+
+export const onRequestGet = handleRoute(onRequestGetRaw);
+export const onRequestPost = handleRoute(onRequestPostRaw);
+export const onRequest = handleRoute(onRequestRaw);

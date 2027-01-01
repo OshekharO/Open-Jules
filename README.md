@@ -2,6 +2,10 @@
 
 Jules Web runs Gemini CLI on a GitHub repository through GitHub Actions. Each user supplies a GitHub fine-grained token and a Gemini API key. The server stores neither credential.
 
+## Domains and SEO
+
+The app is served from `https://jules-web.cv/` (canonical) and `https://jules-web.pages.dev/` (the Pages default). Both return the same HTML, which declares the `.cv` canonical, Open Graph/Twitter cards, and schema.org markup (`SoftwareApplication`, `Organization`, `WebSite`, and `FAQPage`) for search and answer/AI crawlers. `public/` also ships `robots.txt`, `sitemap.xml`, `llms.txt` (a concise summary for AI crawlers), and `og.png` (1200x630 social card). If the primary domain changes, update the canonical URL and the sitemap in `index.html` and `public/sitemap.xml` together.
+
 ## What it does
 
 1. Enter a GitHub token and a Gemini API key. Tick **Remember on this device** if you want both values to survive a refresh or a browser restart.
@@ -326,18 +330,26 @@ functions/
     _crypto.js        LibSodium sealed box (not routed)
     _lib/http.js      GitHub fetch, errors, base64 helpers (not routed)
     _lib/workflow.js  Workflow template (not routed)
+    _lib/zip.js       Minimal ZIP reader for run artifacts (not routed)
     repos.js          POST /api/repos
     setup.js          POST /api/setup
     run.js            POST /api/run
     run-status.js     POST /api/run-status
+    run-summary.js    POST /api/run-summary (artifact summary + PR link)
 public/
   _routes.json        Limits Function invocation to /api/*
+  og.png              1200x630 social card
+  robots.txt          Crawler rules and sitemap URL
+  sitemap.xml         Canonical URL
+  llms.txt            Summary for AI/answer crawlers
 src/
-  App.jsx             Form state and request handling
+  App.jsx             Chat state, polling, branch reuse, and request handling
   api.js              fetch wrapper and error details
-  credentials.js      Optional localStorage persistence for both credentials
-  useRunStatus.js     Polls /api/run-status until the run finishes
-  components/         Credentials, Repository, Prompt, Permissions, Status
+  chats.js            Chat storage and normalization
+  credentials.js      Optional localStorage persistence for credentials
+  repoBranches.js     Per-repo remembered branches (localStorage)
+  theme.js            Theme state and persistence
+  components/         ChatView, RunPanel, RepoOptions, SettingsModal, Sidebar, Icons, Markdown
   styles.css
 scripts/              Crypto, API, and credential verification
 wrangler.toml         Pages project config

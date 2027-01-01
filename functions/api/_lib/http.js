@@ -18,6 +18,21 @@ export function fail(error, status = 400, extra = {}) {
   return json({ ok: false, error, ...extra }, status);
 }
 
+/**
+ * Wraps a route handler so an unexpected exception becomes a JSON 500 instead
+ * of an opaque error page. Explicit validation responses pass through unchanged.
+ */
+export function handleRoute(handler) {
+  return async (context) => {
+    try {
+      return await handler(context);
+    } catch (error) {
+      console.error('Unhandled API error', error);
+      return fail('Something went wrong on our side. Try again.', 500);
+    }
+  };
+}
+
 export async function readJson(request) {
   try {
     const parsed = await request.json();

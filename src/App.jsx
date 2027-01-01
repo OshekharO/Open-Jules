@@ -1,257 +1,745 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorDetails, postJson } from './api.js';
-import { clearCredentials, loadCredentials, saveCredentials } from './credentials.js';
-import useRunStatus from './useRunStatus.js';
-import CredentialsCard from './components/CredentialsCard.jsx';
-import PermissionsGuide from './components/PermissionsGuide.jsx';
-import PromptCard from './components/PromptCard.jsx';
-import RepositoryCard from './components/RepositoryCard.jsx';
+import {
+  clearCredentials,
+  loadCredentials,
+  saveCredentials,
+} from './credentials.js';
+import {
+  createChat,
+  loadActiveChatId,
+  loadChats,
+  makeId,
+  saveActiveChatId,
+  saveChats,
+  titleFromPrompt,
+} from './chats.js';
+import { useTheme } from './theme.js';
+import { getBranchForRepo, rememberBranch } from './repoBranches.js';
+import ChatView from './components/ChatView.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
+import Sidebar from './components/Sidebar.jsx';
 
-const IDLE = { status: 'idle', error: null };
+const POLL_INTERVAL_MS = 3000;
+const MAX_WAIT_MS = 60 * 60 * 1000;
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const MAX_CHATS = 100;
 
 export default function App() {
+  const [chats, setChats] = useState(() => {
+    const stored = loadChats();
+    if (stored.length > 0) return stored;
+    const chat = createChat();
+    saveChats([chat]);
+    return [chat];
+  });
+  const [activeChatId, setActiveChatId] = useState(() => {
+    const storedId = loadActiveChatId();
+    const list = loadChats();
+    if (storedId && list.some((chat) => chat.id === storedId)) return storedId;
+    return list[0]?.id || null;
+  });
+
   const [stored] = useState(loadCredentials);
-  const [token, setToken] = useState(stored ? stored.token : '');
-  const [geminiKey, setGeminiKey] = useState(stored ? stored.geminiKey : '');
+  const [token, setToken] = useState(stored?.token || '');
+  const [geminiKey, setGeminiKey] = useState(stored?.geminiKey || '');
   const [remember, setRemember] = useState(Boolean(stored));
   const [storageError, setStorageError] = useState('');
 
-  const [prompt, setPrompt] = useState('');
-  const [model, setModel] = useState('');
-  const [branch, setBranch] = useState('');
+  const [theme, setTheme] = useTheme();
+  const [draft, setDraft] = useState('');
+  const [focusNonce, setFocusNonce] = useState(0);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsNotice, setSettingsNotice] = useState('');
+  const [chatStorageError, setChatStorageError] = useState('');
 
   const [repos, setRepos] = useState([]);
-  const [repoFullName, setRepoFullName] = useState('');
-  const [repoState, setRepoState] = useState(IDLE);
+  const [reposState, setReposState] = useState({ status: 'idle', error: null });
 
-  const [setup, setSetup] = useState({ status: 'idle', result: null, error: null });
-  const [run, setRun] = useState({ status: 'idle', result: null, error: null });
-  const runStatus = useRunStatus();
-
-  const repo = repos.find((item) => item.fullName === repoFullName) || null;
-  const credentialsReady = token.trim().length > 0 && geminiKey.trim().length > 0;
-  const canRun =
-    token.trim().length > 0 && Boolean(repo) && prompt.trim().length > 0 && run.status !== 'running';
+  const requestIdRef = useRef(0);
+  const setupDoneRef = useRef(new Set());
+  const previousTokenRef = useRef(token);
+  const chatsRef = useRef(chats);
 
   useEffect(() => {
-    if (!remember || (!token && !geminiKey)) {
-      clearCredentials();
-      setStorageError('');
+    chatsRef.current = chats;
+  }, [chats]);
+
+  const activeChat = useMemo(
+    () => chats.find((chat) => chat.id === activeChatId) || chats[0] || null,
+    [chats, activeChatId],
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!saveChats(chats)) {
+        setChatStorageError('Chat history is not being saved in this browser.');
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [chats]);
+
+  useEffect(() => {
+    if (activeChatId) saveActiveChatId(activeChatId);
+  }, [activeChatId]);
+
+  useEffect(() => {
+    if (previousTokenRef.current === token) return;
+    previousTokenRef.current = token;
+    requestIdRef.current += 1;
+    setRepos([]);
+    setReposState({ status: 'idle', error: null });
+    setupDoneRef.current.clear();
+  }, [token]);
+
+  const loadRepos = useCallback(
+    async (tokenValue) => {
+      const value = (tokenValue || token).trim();
+      if (!value) {
+        setRepos([]);
+        setReposState({ status: 'idle', error: null });
+        return [];
+      }
+
+      const requestId = requestIdRef.current + 1;
+      requestIdRef.current = requestId;
+      setReposState({ status: 'loading', error: null });
+
+      try {
+        const data = await postJson('/api/repos', { userToken: value });
+        if (requestId !== requestIdRef.current) return [];
+        const next = Array.isArray(data.repos) ? data.repos : [];
+        setRepos(next);
+        setReposState({ status: 'ready', error: null });
+        return next;
+      } catch (error) {
+        if (requestId !== requestIdRef.current) return [];
+        setReposState({ status: 'error', error: errorDetails(error) });
+        return [];
+      }
+    },
+    [token],
+  );
+
+  const reloadRepos = useCallback(() => loadRepos(), [loadRepos]);
+
+  const updateChat = useCallback((chatId, updater) => {
+    setChats((previous) =>
+      previous.map((chat) => (chat.id === chatId ? updater(chat) : chat)),
+    );
+  }, []);
+
+  const replaceMessage = useCallback(
+    (chatId, messageId, patch) => {
+      updateChat(chatId, (chat) => ({
+        ...chat,
+        updatedAt: new Date().toISOString(),
+        messages: chat.messages.map((message) =>
+          message.id === messageId ? { ...message, ...patch } : message,
+        ),
+      }));
+    },
+    [updateChat],
+  );
+
+  const fetchRunSummary = useCallback(
+    async (repoFullName, runId, tokenValue, branch) => {
+      try {
+        const data = await postJson('/api/run-summary', {
+          repo: repoFullName,
+          runId,
+          userToken: tokenValue,
+          branch,
+        });
+        if (!data || data.ok === false) {
+          return {
+            data: null,
+            error: { message: 'The workflow response could not be loaded.' },
+          };
+        }
+        return { data, error: null };
+      } catch (error) {
+        return { data: null, error: errorDetails(error) };
+      }
+    },
+    [],
+  );
+
+  const appendRunSummary = useCallback(
+    async (chatId, repoFullName, run, tokenValue) => {
+      const result = await fetchRunSummary(
+        repoFullName,
+        run.id,
+        tokenValue,
+        run.headBranch,
+      );
+      const data = result.data;
+      const meta = data?.meta || null;
+      const summary = typeof data?.summary === 'string' ? data.summary.trim() : '';
+
+      if (meta?.committed && meta.branch) {
+        rememberBranch(repoFullName, meta.branch);
+        updateChat(chatId, (chat) => ({
+          ...chat,
+          branch: meta.branch,
+          branchTouched: false,
+          updatedAt: new Date().toISOString(),
+        }));
+      }
+
+      if (!summary) {
+        return {
+          appended: false,
+          message:
+            result.error?.message ||
+            'The workflow response could not be loaded. Open the GitHub run for details.',
+        };
+      }
+
+      const links = [];
+      if (run.htmlUrl) links.push({ label: 'View the GitHub run', href: run.htmlUrl });
+      if (meta?.prUrl) links.push({ label: 'View the GitHub Pull Request', href: meta.prUrl });
+
+      const message = {
+        id: makeId(),
+        role: 'assistant',
+        content: summary,
+        createdAt: new Date().toISOString(),
+        links,
+        run: null,
+      };
+
+      updateChat(chatId, (chat) => ({
+        ...chat,
+        updatedAt: new Date().toISOString(),
+        messages: [...chat.messages, message],
+      }));
+
+      return { appended: true };
+    },
+    [fetchRunSummary, updateChat],
+  );
+
+  const pollRun = useCallback(
+    async (chatId, messageId, repoFullName, runBase, tokenValue, dispatch) => {
+      const startedAt = Date.now();
+      let latest = null;
+      let lastError = null;
+
+      while (Date.now() - startedAt < MAX_WAIT_MS) {
+        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+        const payload = {
+          repo: repoFullName,
+          userToken: tokenValue,
+          since: dispatch.dispatchedAt,
+          branch: dispatch.ref,
+        };
+        if (latest) payload.runId = latest.id;
+
+        try {
+          const data = await postJson('/api/run-status', payload);
+          if (data && data.ok === false) {
+            throw new Error(data.error || 'Run status request failed.');
+          }
+          const run = data && data.run ? data.run : null;
+
+          if (run) {
+            latest = run;
+            if (run.status === 'completed') {
+              const success = run.conclusion === 'success';
+              const finalRun = {
+                ...runBase,
+                phase: success ? 'success' : 'failure',
+                run,
+                error: null,
+              };
+              replaceMessage(chatId, messageId, { run: finalRun });
+              const summary = await appendRunSummary(chatId, repoFullName, run, tokenValue);
+              if (!summary.appended) {
+                replaceMessage(chatId, messageId, {
+                  run: { ...finalRun, summaryError: summary.message },
+                });
+              }
+              return;
+            }
+            replaceMessage(chatId, messageId, {
+              run: { ...runBase, phase: 'running', run, error: null },
+            });
+          }
+        } catch (error) {
+          lastError = errorDetails(error);
+          if (error.status === 401 || error.status === 403) {
+            replaceMessage(chatId, messageId, {
+              run: { ...runBase, phase: 'error', error: lastError },
+            });
+            return;
+          }
+          replaceMessage(chatId, messageId, {
+            run: { ...runBase, phase: 'running', run: latest, error: lastError },
+          });
+        }
+      }
+
+      replaceMessage(chatId, messageId, {
+        run: {
+          ...runBase,
+          phase: 'timeout',
+          run: latest,
+          error: lastError || { message: 'No run completed within the time limit.' },
+        },
+      });
+    },
+    [replaceMessage, appendRunSummary],
+  );
+
+  const dispatchTask = useCallback(
+    async (chatId, messageId, prompt, model, branch, repoFullName, tokenValue, geminiKeyValue) => {
+      const runBase = {
+        repo: repoFullName,
+        model: model || DEFAULT_MODEL,
+        branch: branch || null,
+      };
+
+      const patch = (run) => replaceMessage(chatId, messageId, { run: { ...runBase, ...run } });
+
+      patch({ phase: 'setting up', run: null, error: null });
+
+      try {
+        if (!setupDoneRef.current.has(repoFullName)) {
+          const setup = await postJson('/api/setup', {
+            repo: repoFullName,
+            userToken: tokenValue,
+            geminiKey: geminiKeyValue,
+          });
+          if (!setup || setup.ok === false) {
+            throw new Error((setup && setup.error) || 'Repository setup failed.');
+          }
+          setupDoneRef.current.add(repoFullName);
+        }
+
+        patch({ phase: 'dispatching', run: null, error: null });
+
+        const data = await postJson('/api/run', {
+          repo: repoFullName,
+          prompt,
+          model: model || '',
+          branch: branch || '',
+          userToken: tokenValue,
+        });
+        if (!data || data.ok === false) {
+          throw new Error((data && data.error) || 'Dispatch failed.');
+        }
+
+        const dispatch = {
+          dispatchedAt: data.dispatchedAt,
+          ref: data.ref,
+        };
+
+        patch({ phase: 'running', run: null, error: null });
+        await pollRun(chatId, messageId, repoFullName, runBase, tokenValue, dispatch);
+      } catch (error) {
+        patch({ phase: 'error', run: null, error: errorDetails(error) });
+      }
+    },
+    [replaceMessage, pollRun],
+  );
+
+  const reloadOptions = useCallback(
+    async (chatId, messageId) => {
+      const list = await loadRepos();
+      const chat = chatsRef.current.find((item) => item.id === chatId);
+      const message = chat && chat.messages.find((item) => item.id === messageId);
+      const pending = message && message.options ? message.options.pending : null;
+
+      replaceMessage(chatId, messageId, {
+        options: {
+          repos: list,
+          loading: false,
+          pending: pending || null,
+          error:
+            list.length === 0
+              ? 'No repositories were returned. Check the token and try again.'
+              : null,
+        },
+      });
+    },
+    [loadRepos, replaceMessage],
+  );
+
+  const handleSend = useCallback(async () => {
+    const prompt = draft.trim();
+    if (!prompt || !activeChat) return;
+
+    const chat = activeChat;
+    const now = new Date().toISOString();
+    const rememberedBranch = chat.repo ? getBranchForRepo(chat.repo)?.branch || '' : '';
+    const branch = chat.branch || (!chat.branchTouched ? rememberedBranch : '');
+    if (chat.repo && branch !== chat.branch) {
+      updateChat(chat.id, (current) => ({
+        ...current,
+        branch,
+        branchTouched: false,
+        updatedAt: new Date().toISOString(),
+      }));
+    }
+    const userMessage = { id: makeId(), role: 'user', content: prompt, createdAt: now };
+    const assistantMessage = {
+      id: makeId(),
+      role: 'assistant',
+      content: '',
+      createdAt: now,
+      run: {
+        phase: 'queued',
+        repo: chat.repo || null,
+        model: chat.model || DEFAULT_MODEL,
+        branch: branch || null,
+      },
+    };
+
+    setDraft('');
+    setFocusNonce((value) => value + 1);
+    updateChat(chat.id, (current) => ({
+      ...current,
+      title: current.title === 'New chat' ? titleFromPrompt(prompt) : current.title,
+      updatedAt: now,
+      messages: [...current.messages, userMessage, assistantMessage],
+    }));
+
+    if (!token.trim()) {
+      replaceMessage(chat.id, assistantMessage.id, {
+        content:
+          'This task needs a GitHub token. Add it in Settings to run agents against your repositories.',
+        action: { type: 'open-settings' },
+        run: null,
+      });
       return;
     }
-    setStorageError(
-      saveCredentials({ token, geminiKey })
-        ? ''
-        : 'This browser blocked local storage, so the values were not saved.',
-    );
-  }, [token, geminiKey, remember]);
 
-  function handleForget() {
+    if (!geminiKey.trim()) {
+      replaceMessage(chat.id, assistantMessage.id, {
+        content:
+          'This task needs a Gemini API key. Add it in Settings to run agents against your repositories.',
+        action: { type: 'open-settings' },
+        run: null,
+      });
+      return;
+    }
+
+    if (!chat.repo) {
+      const list = await loadRepos(token);
+      if (list.length === 0) {
+        const detail =
+          reposState.status === 'error'
+            ? ` Could not load repositories: ${reposState.error.message} Check the token and try again.`
+            : ' This GitHub token can access no repositories. Check its repository access, then reload.';
+        replaceMessage(chat.id, assistantMessage.id, {
+          content: `This token cannot select a repository.${detail}`,
+          action: { type: 'reload-repos' },
+          run: null,
+        });
+        return;
+      }
+
+      replaceMessage(chat.id, assistantMessage.id, {
+        content: 'Which repository should I run this in?',
+        options: {
+          repos: list,
+          pending: { prompt, model: chat.model, branch },
+          loading: false,
+          error: null,
+        },
+        run: null,
+      });
+      return;
+    }
+
+    if (reposState.status === 'ready' && !repos.some((item) => item.fullName === chat.repo)) {
+      const list = await loadRepos(token);
+      if (!list.some((item) => item.fullName === chat.repo)) {
+        updateChat(chat.id, (current) => ({ ...current, repo: '', updatedAt: new Date().toISOString() }));
+        replaceMessage(chat.id, assistantMessage.id, {
+          content: 'That repository is no longer available for this token. Pick a repository to continue.',
+          options: {
+            repos: list,
+            pending: { prompt, model: chat.model, branch },
+            loading: false,
+            error: list.length === 0 ? 'No repositories were returned.' : null,
+          },
+          run: null,
+        });
+        return;
+      }
+    }
+
+    await dispatchTask(
+      chat.id,
+      assistantMessage.id,
+      prompt,
+      chat.model,
+      branch,
+      chat.repo,
+      token.trim(),
+      geminiKey.trim(),
+    );
+  }, [
+    activeChat,
+    draft,
+    token,
+    geminiKey,
+    repos,
+    reposState,
+    loadRepos,
+    dispatchTask,
+    replaceMessage,
+    updateChat,
+  ]);
+
+  const handlePickRepo = useCallback(
+    async (chatId, messageId, repo) => {
+      const chat = chatsRef.current.find((item) => item.id === chatId);
+      const message = chat && chat.messages.find((item) => item.id === messageId);
+      const pending = message && message.options ? message.options.pending : null;
+      if (!pending) return;
+
+      const branch = getBranchForRepo(repo.fullName)?.branch || '';
+      updateChat(chatId, (current) => ({
+        ...current,
+        repo: repo.fullName,
+        branch,
+        branchTouched: false,
+        updatedAt: new Date().toISOString(),
+        messages: current.messages.map((item) =>
+          item.id === messageId
+            ? {
+                ...item,
+                content: `Running in ${repo.fullName}.`,
+                options: null,
+                run: {
+                  phase: 'setting up',
+                  repo: repo.fullName,
+                  model: pending.model,
+                  branch: branch || null,
+                },
+              }
+            : item,
+        ),
+      }));
+
+      await dispatchTask(
+        chatId,
+        messageId,
+        pending.prompt,
+        pending.model,
+        branch,
+        repo.fullName,
+        token.trim(),
+        geminiKey.trim(),
+      );
+    },
+    [dispatchTask, token, geminiKey, updateChat],
+  );
+
+  const handleUpdateChat = useCallback(
+    (patch) => {
+      if (!activeChat) return;
+      updateChat(activeChat.id, (chat) => {
+        const next = { ...chat, ...patch };
+        if (Object.prototype.hasOwnProperty.call(patch, 'branch')) {
+          if (patch.branchTouched === true) next.branchTouched = true;
+          else if (patch.branchTouched === false) next.branchTouched = false;
+          else next.branchTouched = patch.branch !== chat.branch;
+        }
+        return { ...next, updatedAt: new Date().toISOString() };
+      });
+    },
+    [activeChat, updateChat],
+  );
+
+  const handleSelectRepo = useCallback(
+    (fullName) => {
+      if (!activeChat) return;
+      const branch = getBranchForRepo(fullName)?.branch || '';
+      updateChat(activeChat.id, (chat) => ({
+        ...chat,
+        repo: fullName,
+        branch,
+        branchTouched: false,
+        updatedAt: new Date().toISOString(),
+      }));
+    },
+    [activeChat, updateChat],
+  );
+
+  const handleNewChat = useCallback(() => {
+    const chat = createChat();
+    setChats((previous) => [chat, ...previous].slice(0, MAX_CHATS));
+    setActiveChatId(chat.id);
+    saveActiveChatId(chat.id);
+    if (window.matchMedia('(max-width: 900px)').matches) setSidebarOpen(false);
+    setDraft('');
+    setFocusNonce((value) => value + 1);
+  }, []);
+
+  const handleSelectChat = useCallback((id) => {
+    setActiveChatId(id);
+    saveActiveChatId(id);
+    const isDesktop = window.matchMedia('(min-width: 900px)').matches;
+    if (!isDesktop) setSidebarOpen(false);
+    if (isDesktop) {
+      setFocusNonce((value) => value + 1);
+    }
+  }, []);
+
+  const handleDeleteChat = useCallback(
+    (chatId) => {
+      const remaining = chats.filter((chat) => chat.id !== chatId);
+      if (remaining.length === 0) {
+        const chat = createChat();
+        setChats([chat]);
+        setActiveChatId(chat.id);
+        saveActiveChatId(chat.id);
+        return;
+      }
+      setChats(remaining);
+      if (activeChatId === chatId) {
+        const next = remaining[0];
+        setActiveChatId(next.id);
+        saveActiveChatId(next.id);
+      }
+    },
+    [chats, activeChatId],
+  );
+
+  const openSettings = useCallback(() => {
+    if (window.matchMedia('(max-width: 900px)').matches) setSidebarOpen(false);
+    setSettingsOpen(true);
+  }, []);
+
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setSettingsNotice('');
+  }, []);
+
+  const handleSaveSettings = useCallback(
+    ({ token: nextToken, geminiKey: nextKey, remember: nextRemember }) => {
+      const trimmedToken = nextToken.trim();
+      const trimmedKey = nextKey.trim();
+      const tokenChanged = trimmedToken !== token;
+
+      setToken(trimmedToken);
+      setGeminiKey(trimmedKey);
+      setRemember(nextRemember);
+
+      if (nextRemember) {
+        const saved = saveCredentials({ token: trimmedToken, geminiKey: trimmedKey });
+        if (saved) setStorageError('');
+        else {
+          setStorageError(
+            'This browser blocked local storage, so the credentials were not saved.',
+          );
+        }
+      } else {
+        clearCredentials();
+        setStorageError('');
+      }
+
+      if (tokenChanged) {
+        requestIdRef.current += 1;
+        setRepos([]);
+        setReposState({ status: 'idle', error: null });
+        setupDoneRef.current.clear();
+        setChats((previous) =>
+          previous.map((chat) => (chat.repo ? { ...chat, repo: '' } : chat)),
+        );
+      }
+
+      setSettingsNotice('Settings saved.');
+    },
+    [token],
+  );
+
+  const handleForgetCredentials = useCallback(() => {
     clearCredentials();
-    setRemember(false);
-    setStorageError('');
     setToken('');
     setGeminiKey('');
-  }
+    setRemember(false);
+    setStorageError('');
+    requestIdRef.current += 1;
+    setRepos([]);
+    setReposState({ status: 'idle', error: null });
+    setupDoneRef.current.clear();
+    setChats((previous) =>
+      previous.map((chat) => (chat.repo ? { ...chat, repo: '' } : chat)),
+    );
+    setSettingsNotice('Credentials forgotten.');
+  }, []);
 
-  async function handleLoadRepos() {
-    setRepoState({ status: 'loading', error: null });
-    try {
-      const data = await postJson('/api/repos', { userToken: token.trim() });
-      const nextRepos = Array.isArray(data.repos) ? data.repos : [];
-      setRepos(nextRepos);
-      setRepoFullName((current) =>
-        nextRepos.some((item) => item.fullName === current) ? current : '',
-      );
-      setRepoState({ status: 'ready', error: null });
-    } catch (error) {
-      setRepoState({ status: 'error', error: errorDetails(error) });
-    }
-  }
+  const handleClearChats = useCallback(() => {
+    const chat = createChat();
+    setChats([chat]);
+    setActiveChatId(chat.id);
+    saveActiveChatId(chat.id);
+    setSettingsNotice('Chat history cleared.');
+  }, []);
 
-  function handleSelectRepo(fullName) {
-    setRepoFullName(fullName);
-    setSetup({ status: 'idle', result: null, error: null });
-    setRun({ status: 'idle', result: null, error: null });
-    runStatus.reset();
-  }
-
-  async function handleSetup() {
-    if (!repo) return;
-    setSetup({ status: 'running', result: null, error: null });
-    try {
-      const data = await postJson('/api/setup', {
-        repo: repo.fullName,
-        userToken: token.trim(),
-        geminiKey: geminiKey.trim(),
-      });
-      setSetup({ status: 'success', result: data, error: null });
-    } catch (error) {
-      setSetup({ status: 'error', result: null, error: errorDetails(error) });
-    }
-  }
-
-  async function handleRun() {
-    if (!repo || !prompt.trim()) return;
-    setRun({ status: 'running', result: null, error: null });
-    try {
-      const data = await postJson('/api/run', {
-        repo: repo.fullName,
-        prompt,
-        model: model.trim(),
-        branch: branch.trim(),
-        userToken: token.trim(),
-      });
-      setRun({ status: 'success', result: data, error: null });
-      runStatus.start({
-        token: token.trim(),
-        repo: repo.fullName,
-        branch: data.ref,
-        since: data.dispatchedAt,
-      });
-    } catch (error) {
-      setRun({ status: 'error', result: null, error: errorDetails(error) });
-    }
-  }
+  const handleThemeChange = useCallback((next) => setTheme(next), [setTheme]);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="shell topbar-inner">
-          <span className="wordmark">Jules Web</span>
-          <p className="topbar-note">
-            <svg
-              className="lock"
-              width="13"
-              height="13"
-              viewBox="0 0 16 16"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <rect
-                x="3.25"
-                y="7"
-                width="9.5"
-                height="6.5"
-                rx="1.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.3"
-              />
-              <path
-                d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
-            </svg>
-            Credentials stay in your browser
-          </p>
-        </div>
-      </header>
+    <div className={`app-shell ${sidebarOpen ? '' : 'sidebar-closed'}`}>
+      <Sidebar
+        chats={chats}
+        activeChatId={activeChat?.id || null}
+        onSelectChat={handleSelectChat}
+        onNewChat={handleNewChat}
+        onDeleteChat={handleDeleteChat}
+        onOpenSettings={openSettings}
+        sidebarOpen={sidebarOpen}
+        onCloseSidebar={() => setSidebarOpen(false)}
+        chatStorageError={chatStorageError}
+      />
 
-      <main className="shell">
-        <section className="intro">
-          <div className="intro-row">
-            <h1>Run Gemini CLI on your repository.</h1>
-            <a className="intro-link" href="#permissions">
-              Required token permissions
-            </a>
-          </div>
-        </section>
+      <div className="app-main">
+        <ChatView
+          chat={activeChat}
+          token={token}
+          geminiKey={geminiKey}
+          repos={repos}
+          reposState={reposState}
+          draft={draft}
+          onDraftChange={setDraft}
+          onSend={handleSend}
+          onSelectRepo={handleSelectRepo}
+          onUpdateChat={handleUpdateChat}
+          onPickRepo={handlePickRepo}
+          onReloadOptions={reloadOptions}
+          onReloadRepos={reloadRepos}
+          onOpenSettings={openSettings}
+          onToggleSidebar={() => setSidebarOpen((value) => !value)}
+          sidebarOpen={sidebarOpen}
+          focusNonce={focusNonce}
+        />
+      </div>
 
-        <div className="workspace">
-          <div className="rail">
-            <CredentialsCard
-              token={token}
-              geminiKey={geminiKey}
-              onTokenChange={setToken}
-              onGeminiKeyChange={setGeminiKey}
-              remember={remember}
-              onRememberChange={setRemember}
-              onForget={handleForget}
-              storageError={storageError}
-            />
-            <RepositoryCard
-              token={token}
-              repos={repos}
-              repoState={repoState}
-              selected={repoFullName}
-              onSelect={handleSelectRepo}
-              onLoad={handleLoadRepos}
-              onSetup={handleSetup}
-              setup={setup}
-              geminiReady={credentialsReady}
-            />
-          </div>
-
-          <PromptCard
-            prompt={prompt}
-            onPromptChange={setPrompt}
-            model={model}
-            onModelChange={setModel}
-            branch={branch}
-            onBranchChange={setBranch}
-            repo={repo}
-            onRun={handleRun}
-            run={run}
-            runState={runStatus.state}
-            canRun={canRun}
-          />
-        </div>
-
-        <PermissionsGuide />
-      </main>
-
-      <footer className="shell footer">
-        <div className="footer-inner">
-          <div className="footer-row">
-            <p className="footer-brand">
-              <span className="footer-name">Jules Web</span>
-              <span className="footer-tag">
-                Run Gemini CLI on your repository. Credentials are used per request and never logged.
-              </span>
-            </p>
-            <a
-              className="footer-repo"
-              href="https://github.com/OshekharO/Open-Jules"
-              target="_blank"
-              rel="noreferrer"
-            >
-              https://github.com/OshekharO/Open-Jules
-            </a>
-          </div>
-          <div className="footer-row">
-            <p className="footer-note">Runs on Cloudflare Pages Functions.</p>
-            <nav className="footer-links" aria-label="Documentation">
-              <a
-                href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Token permissions
-              </a>
-              <span aria-hidden="true">·</span>
-              <a
-                href="https://docs.github.com/en/rest/actions/secrets"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Secrets API
-              </a>
-              <span aria-hidden="true">·</span>
-              <a
-                href="https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Workflow syntax
-              </a>
-            </nav>
-          </div>
-        </div>
-      </footer>
+      {settingsOpen ? (
+        <SettingsModal
+          token={token}
+          geminiKey={geminiKey}
+          remember={remember}
+          theme={theme}
+          chatCount={chats.length}
+          storageError={storageError}
+          notice={settingsNotice}
+          onClose={closeSettings}
+          onSave={handleSaveSettings}
+          onForget={handleForgetCredentials}
+          onThemeChange={handleThemeChange}
+          onClearChats={handleClearChats}
+        />
+      ) : null}
     </div>
   );
 }
