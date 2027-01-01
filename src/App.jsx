@@ -25,6 +25,40 @@ const MAX_WAIT_MS = 60 * 60 * 1000;
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_CHATS = 100;
 
+function createChatInRepo(
+  repoFullName,
+  { model, prompt, branch } = {},
+) {
+  const now = new Date().toISOString();
+  const chat = createChat();
+  chat.repo = repoFullName;
+  chat.branch = branch || '';
+  chat.branchTouched = false;
+  chat.model = model || DEFAULT_MODEL;
+  chat.title = prompt ? titleFromPrompt(prompt) : 'New chat';
+  chat.updatedAt = now;
+
+  if (prompt) {
+    chat.messages = [
+      { id: makeId(), role: 'user', content: prompt, createdAt: now },
+      {
+        id: makeId(),
+        role: 'assistant',
+        content: `Running in ${repoFullName}.`,
+        createdAt: now,
+        run: {
+          phase: 'setting up',
+          repo: repoFullName,
+          model: chat.model,
+          branch: chat.branch || null,
+        },
+      },
+    ];
+  }
+
+  return chat;
+}
+
 export default function App() {
   const [chats, setChats] = useState(() => {
     const stored = loadChats();
@@ -460,9 +494,9 @@ export default function App() {
     if (reposState.status === 'ready' && !repos.some((item) => item.fullName === chat.repo)) {
       const list = await loadRepos(token);
       if (!list.some((item) => item.fullName === chat.repo)) {
-        updateChat(chat.id, (current) => ({ ...current, repo: '', updatedAt: new Date().toISOString() }));
         replaceMessage(chat.id, assistantMessage.id, {
-          content: 'That repository is no longer available for this token. Pick a repository to continue.',
+          content:
+            'That repository is no longer available for this token. Choose a repository to continue. Choosing another repository starts a new chat.',
           options: {
             repos: list,
             pending: { prompt, model: chat.model, branch },
@@ -506,6 +540,31 @@ export default function App() {
       if (!pending) return;
 
       const branch = getBranchForRepo(repo.fullName)?.branch || '';
+
+      if (chat.repo && chat.repo !== repo.fullName) {
+        const nextChat = createChatInRepo(repo.fullName, {
+          model: pending.model,
+          prompt: pending.prompt,
+          branch,
+        });
+        setChats((previous) => [nextChat, ...previous].slice(0, MAX_CHATS));
+        setActiveChatId(nextChat.id);
+        saveActiveChatId(nextChat.id);
+        if (window.matchMedia('(max-width: 900px)').matches) setSidebarOpen(false);
+
+        await dispatchTask(
+          nextChat.id,
+          nextChat.messages[1].id,
+          pending.prompt,
+          pending.model,
+          branch,
+          repo.fullName,
+          token.trim(),
+          geminiKey.trim(),
+        );
+        return;
+      }
+
       updateChat(chatId, (current) => ({
         ...current,
         repo: repo.fullName,
@@ -561,8 +620,18 @@ export default function App() {
 
   const handleSelectRepo = useCallback(
     (fullName) => {
-      if (!activeChat) return;
+      if (!activeChat || !fullName) return;
       const branch = getBranchForRepo(fullName)?.branch || '';
+
+      if (activeChat.repo && activeChat.repo !== fullName) {
+        const nextChat = createChatInRepo(fullName, { model: activeChat.model, branch });
+        setChats((previous) => [nextChat, ...previous].slice(0, MAX_CHATS));
+        setActiveChatId(nextChat.id);
+        saveActiveChatId(nextChat.id);
+        if (window.matchMedia('(max-width: 900px)').matches) setSidebarOpen(false);
+        return;
+      }
+
       updateChat(activeChat.id, (chat) => ({
         ...chat,
         repo: fullName,
@@ -652,9 +721,6 @@ export default function App() {
         setRepos([]);
         setReposState({ status: 'idle', error: null });
         setupDoneRef.current.clear();
-        setChats((previous) =>
-          previous.map((chat) => (chat.repo ? { ...chat, repo: '' } : chat)),
-        );
       }
 
       setSettingsNotice('Settings saved.');
@@ -672,9 +738,6 @@ export default function App() {
     setRepos([]);
     setReposState({ status: 'idle', error: null });
     setupDoneRef.current.clear();
-    setChats((previous) =>
-      previous.map((chat) => (chat.repo ? { ...chat, repo: '' } : chat)),
-    );
     setSettingsNotice('Credentials forgotten.');
   }, []);
 

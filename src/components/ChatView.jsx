@@ -47,6 +47,7 @@ function MessageActions({ action, onOpenSettings, onReloadOptions }) {
 
 function AssistantMessage({
   message,
+  lockedRepo,
   onOpenSettings,
   onReloadOptions,
   onPickRepo,
@@ -70,6 +71,7 @@ function AssistantMessage({
             repos={message.options.repos}
             loading={message.options.loading}
             error={message.options.error}
+            lockedRepo={lockedRepo}
             onPick={(repo) => onPickRepo(message.id, repo)}
             onReload={() => onReloadOptions(message.id)}
           />
@@ -410,6 +412,7 @@ onPickRepo,
                 <AssistantMessage
                   key={message.id}
                   message={message}
+                  lockedRepo={chat.repo}
                   onOpenSettings={onOpenSettings}
                   onReloadOptions={(messageId) => onReloadOptions(chat.id, messageId)}
                   onPickRepo={(messageId, repo) => onPickRepo(chat.id, messageId, repo)}
@@ -569,15 +572,26 @@ onPickRepo,
               <div className="field">
                 <label className="label" htmlFor="chat-repo">
                   Repository
+                  {chat.repo ? (
+                    <span className="label-lock">
+                      <Lock size={12} /> Locked to this chat
+                    </span>
+                  ) : null}
                 </label>
                 <div className="select-wrap">
                   <select
                     id="chat-repo"
                     className="select"
                     value={chat.repo}
+                    aria-describedby={chat.repo ? 'chat-repo-note' : undefined}
+                    title={
+                      chat.repo
+                        ? `Locked to ${chat.repo}. Choosing another repository starts a new chat.`
+                        : undefined
+                    }
                     onChange={(event) => onSelectRepo(event.target.value)}
                   >
-                    <option value="">
+                    <option value="" disabled={Boolean(chat.repo)}>
                       {reposState.status === 'loading'
                         ? 'Loading repositories...'
                         : repos.length > 0
@@ -598,6 +612,15 @@ onPickRepo,
                     <Chevron size={14} />
                   </span>
                 </div>
+                {chat.repo ? (
+                  <p id="chat-repo-note" className="repo-lock-note">
+                    <Lock size={13} />
+                    <span>
+                      This chat is locked to <code>{chat.repo}</code>. Choosing another
+                      repository starts a new chat.
+                    </span>
+                  </p>
+                ) : null}
               </div>
 
               <div className="popover-row">

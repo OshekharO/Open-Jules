@@ -59,6 +59,11 @@ export default function RunPanel({ run }) {
   const isSuccess = run.phase === 'success';
   const isFailure = run.phase === 'failure';
   const showError = Boolean(run.error) && run.phase !== 'success';
+  const error = run.error && typeof run.error === 'object' ? run.error : null;
+  const showServerError = Boolean(
+    error &&
+      ((typeof error.status === 'number' && error.status >= 500) || error.body),
+  );
 
   return (
     <div className={`run-panel run-panel-${run.phase}`}>
@@ -116,9 +121,24 @@ export default function RunPanel({ run }) {
           <p className="run-summary-error">{run.summaryError}</p>
         ) : null}
 
+      {showServerError ? (
+        <div className="run-error-notice" role="alert">
+          <strong>{error.message}</strong>
+          {typeof error.status === 'number' ? <span>HTTP {error.status}</span> : null}
+          {error.cfRay ? <span>Cloudflare Ray {error.cfRay}</span> : null}
+        </div>
+      ) : null}
+
       {showError ? (
         <details className="run-panel-details">
           <summary>Show error details</summary>
+          {error ? <p className="run-error-step">{error.message}</p> : null}
+          {error && typeof error.status === 'number' ? (
+            <p className="run-error-step">HTTP {error.status}</p>
+          ) : null}
+          {error?.cfRay ? (
+            <p className="run-error-step">Cloudflare Ray {error.cfRay}</p>
+          ) : null}
           {run.error.step ? <p className="run-error-step">Step: {run.error.step}</p> : null}
           {run.error.githubStatus ? (
             <p className="run-error-step">
@@ -129,6 +149,7 @@ export default function RunPanel({ run }) {
           {run.error.githubBody ? (
             <pre className="error-body">{run.error.githubBody}</pre>
           ) : null}
+          {error?.body ? <pre className="error-body">{error.body}</pre> : null}
         </details>
       ) : null}
     </div>

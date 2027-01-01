@@ -892,6 +892,30 @@ code {
   line-height: 1.45;
 }
 
+.run-error-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 9px;
+  padding: 9px 11px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.run-error-notice strong {
+  color: var(--danger);
+}
+
+.run-error-notice span {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
 .status-dot {
   flex: none;
   width: 7px;
@@ -1078,6 +1102,22 @@ code {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.45;
+}
+
+.repo-options-note {
+  margin: 6px 4px 2px;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.repo-options-note code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
 }
 
 .repo-options-reload {
@@ -1507,6 +1547,17 @@ code {
   font-weight: 400;
 }
 
+.label-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
 .disclaimer {
   max-width: 920px;
   margin: 10px auto 0;
@@ -1583,6 +1634,30 @@ code {
 
 .link-button:hover {
   color: var(--accent);
+}
+
+.repo-lock-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 7px;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.repo-lock-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.repo-lock-note code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
 }
 
 .empty-note {
@@ -2212,11 +2287,17 @@ code {
     left: 0;
     height: calc(100dvh - var(--header-h));
     transform: translateX(-100%);
+    visibility: hidden;
+    pointer-events: none;
     box-shadow: var(--shadow-lg);
+    transition: transform 220ms ease, visibility 0s linear 220ms;
   }
 
   .sidebar.is-open {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 220ms ease, visibility 0s linear 0s;
   }
 
   .sidebar-backdrop {

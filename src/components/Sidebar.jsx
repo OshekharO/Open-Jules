@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { formatRelativeTime } from '../chats.js';
 import { Clock, Gear, Lock, Plus, Sparkle, Trash } from './Icons.jsx';
 
@@ -13,6 +13,20 @@ export default function Sidebar({
   onCloseSidebar,
   chatStorageError,
 }) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window === 'undefined'
+      ? false
+      : window.matchMedia('(max-width: 900px)').matches,
+  );
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 900px)');
+    const onChange = () => setIsMobile(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
   useEffect(() => {
     if (!sidebarOpen) return undefined;
     const onKeyDown = (event) => {
@@ -29,7 +43,11 @@ export default function Sidebar({
         onClick={onCloseSidebar}
         aria-hidden="true"
       />
-      <aside className={`sidebar ${sidebarOpen ? 'is-open' : ''}`} aria-label="Chats">
+      <aside
+        className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}
+        aria-label="Chats"
+        inert={isMobile && !sidebarOpen ? true : undefined}
+      >
         <div className="sidebar-brand">
           <span className="brand-mark" aria-hidden="true">
             <Sparkle size={21} />

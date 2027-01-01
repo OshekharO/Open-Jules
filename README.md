@@ -12,6 +12,8 @@ The app is served from `https://jules-web.cv/` (canonical) and `https://jules-we
 2. Pick a repository and run **Setup repo**. This writes the encrypted `GEMINI_API_KEY` repository secret and installs `.github/workflows/jules-web-agent.yml` on the repository's default branch.
 3. Write a prompt, optionally choose a model and an existing branch, and run **Run task**. The workflow edits the checkout and either opens a pull request or commits to the existing branch. The app polls the run until it finishes and links to its log.
 
+Each chat is locked to the repository selected in it. Choosing a different repository in a chat starts a new chat with that repository; existing chats are left unchanged.
+
 ## Stack
 
 - Cloudflare Pages with Pages Functions (`functions/api/`), deployed as a static frontend plus a Worker.

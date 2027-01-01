@@ -1,6 +1,13 @@
 import { ArrowRight, Folder, Refresh, Spinner } from './Icons.jsx';
 
-export default function RepoOptions({ repos, onPick, onReload, loading, error }) {
+export default function RepoOptions({
+  repos,
+  onPick,
+  onReload,
+  loading,
+  error,
+  lockedRepo,
+}) {
   return (
     <div className="repo-options" role="group" aria-label="Choose a repository">
       <div className="repo-options-head">
@@ -47,6 +54,12 @@ export default function RepoOptions({ repos, onPick, onReload, loading, error })
       </div>
 
       {error ? <p className="repo-options-error">{error}</p> : null}
+      {lockedRepo ? (
+        <p className="repo-options-note">
+          This chat is locked to <code>{lockedRepo}</code>. Choosing a different
+          repository starts a new chat.
+        </p>
+      ) : null}
       {repos.length === 0 && !error ? (
         <p className="repo-options-empty">No repositories available.</p>
       ) : null}
