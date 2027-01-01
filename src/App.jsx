@@ -426,6 +426,7 @@ export default function App() {
         if (!data || data.ok === false) {
           throw new Error((data && data.error) || 'Dispatch failed.');
         }
+        runBase.branch = data.branch || null;
 
         const dispatch = {
           dispatchedAt: data.dispatchedAt,

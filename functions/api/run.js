@@ -44,7 +44,7 @@ async function runRequest(context) {
     return fail('Model must use only letters, digits, dots, colons, hyphens, or underscores.', 400);
   }
 
-  const branch = typeof body.branch === 'string' ? body.branch.trim() : '';
+  let branch = typeof body.branch === 'string' ? body.branch.trim() : '';
   if (branch.startsWith('refs/')) {
     return fail('Branch must be a branch name, not a full ref.', 400);
   }
@@ -63,6 +63,19 @@ async function runRequest(context) {
   if (!ref) return fail('GitHub did not report a default branch for this repository.', 502);
   if (branch && branch === ref) {
     return fail('Branch must differ from the default branch.', 400);
+  }
+
+  // A branch can disappear after its pull request is merged or deleted. Dispatch
+  // without it so the workflow creates a fresh branch instead of failing in
+  // checkout against a stale branch name.
+  if (branch) {
+    const branchPath = `${repoPath}/heads/${branch.split('/').map(encodeURIComponent).join('/')}`;
+    const branchResponse = await githubFetch(token, branchPath);
+    if (branchResponse.status === 404) {
+      branch = '';
+    } else if (!branchResponse.ok) {
+      return githubFailure('check the update branch', branchResponse);
+    }
   }
 
   // Omit inputs when blank so the workflow defaults apply.

@@ -29,16 +29,14 @@ function buildBody({ summary, runId, repoPath, meta }) {
   return `${parts.join('\n\n')}\n`;
 }
 
-async function findPullRequest({ token, repoPath, branch }) {
+async function findPullRequests({ token, repoPath, branch }) {
   const response = await githubFetch(token, `${repoPath}/pulls?state=all&per_page=100`);
   if (!response.ok) return { error: await errorMessage(response) };
 
   const pulls = await response.json().catch(() => []);
   if (!Array.isArray(pulls)) return { error: 'Unexpected pull request response.' };
 
-  const matches = pulls.filter((pull) => pull?.head?.ref === branch);
-  const pull = matches.find((item) => item.state === 'open') || matches[0] || null;
-  return { pull };
+  return { pulls: pulls.filter((pull) => pull?.head?.ref === branch) };
 }
 
 async function getDefaultBranch({ token, repoPath }) {
@@ -80,32 +78,52 @@ export async function ensurePullRequest({ token, repoPath, branch, meta, summary
       : 'Gemini CLI changes';
   const body = buildBody({ summary, runId, repoPath, meta });
 
-  const found = await findPullRequest({ token, repoPath, branch });
+  const found = await findPullRequests({ token, repoPath, branch });
   if (found.error) {
     result.prError = `Look up the pull request failed: ${found.error}`;
     return result;
   }
 
-  if (found.pull) {
+  const open = found.pulls.find((pull) => pull.state === 'open');
+  const closedUnmerged = found.pulls.find(
+    (pull) => pull.state !== 'open' && !pull.merged_at,
+  );
+  // Reopen a closed, unmerged PR so follow-up runs update the same review thread.
+  const target = open || closedUnmerged || null;
+
+  if (target) {
+    if (target.state !== 'open') {
+      const reopen = await githubFetch(token, `${repoPath}/pulls/${target.number}`, {
+        method: 'PATCH',
+        body: { state: 'open' },
+      });
+      if (!reopen.ok) {
+        result.prNumber = target.number;
+        result.prUrl = target.html_url;
+        result.prError = `Reopen the pull request failed: ${await errorMessage(reopen)}`;
+        return result;
+      }
+    }
+
     const patch = {};
-    if (title && found.pull.title !== title) patch.title = title;
-    if (body && found.pull.body !== body) patch.body = body;
+    if (title && target.title !== title) patch.title = title;
+    if (body && target.body !== body) patch.body = body;
 
     if (Object.keys(patch).length > 0) {
-      const response = await githubFetch(token, `${repoPath}/pulls/${found.pull.number}`, {
+      const response = await githubFetch(token, `${repoPath}/pulls/${target.number}`, {
         method: 'PATCH',
         body: patch,
       });
       if (!response.ok) {
-        result.prNumber = found.pull.number;
-        result.prUrl = found.pull.html_url;
+        result.prNumber = target.number;
+        result.prUrl = target.html_url;
         result.prError = `Update the pull request failed: ${await errorMessage(response)}`;
         return result;
       }
     }
 
-    result.prNumber = found.pull.number;
-    result.prUrl = found.pull.html_url;
+    result.prNumber = target.number;
+    result.prUrl = target.html_url;
     return result;
   }
 

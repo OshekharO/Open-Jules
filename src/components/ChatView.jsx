@@ -18,6 +18,8 @@ import {
 import Markdown from './Markdown.jsx';
 import RepoOptions from './RepoOptions.jsx';
 import RunPanel from './RunPanel.jsx';
+import RunSummary from './RunSummary.jsx';
+import { parseRunSummary } from '../runSummary.js';
 import { getBranchForRepo } from '../repoBranches.js';
 
 const SUGGESTIONS = [
@@ -53,13 +55,16 @@ function AssistantMessage({
   onPickRepo,
 }) {
   const showOptions = Boolean(message.options);
+  const summary = message.content ? parseRunSummary(message.content) : null;
   return (
     <div className="message message-assistant">
       <span className="message-avatar" aria-hidden="true">
         <Sparkle size={16} />
       </span>
       <div className="message-content">
-        {message.content ? (
+        {summary ? (
+          <RunSummary summary={summary} links={message.links} />
+        ) : message.content ? (
           <Markdown text={message.content} />
         ) : message.run &&
           ['queued', 'setting up', 'dispatching', 'running'].includes(message.run.phase) ? (
@@ -83,7 +88,7 @@ function AssistantMessage({
             onReloadOptions={() => onReloadOptions(message.id)}
           />
         ) : null}
-        {message.links?.length ? (
+        {message.links?.length && !summary ? (
           <div className="message-links">
             {message.links.map((link) => (
               <a

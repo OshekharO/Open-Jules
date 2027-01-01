@@ -164,7 +164,7 @@ function parseBody(init) {
   return JSON.parse(raw);
 }
 
-function makeFetch({ runId, zipBody, pulls = [], pullResponse, createResponse, repoResponse }) {
+function makeFetch({ runId, zipBody, pulls = [], createResponse, repoResponse }) {
   const posted = [];
   return {
     posted,
@@ -185,7 +185,14 @@ function makeFetch({ runId, zipBody, pulls = [], pullResponse, createResponse, r
       }
       if (value.includes('/pulls/') && method === 'PATCH') {
         posted.push(parseBody(init));
-        return pullResponse || jsonResponse({ number: 77, html_url: 'https://github.com/acme/widget/pull/77' });
+        const patch = parseBody(init);
+        const match = /\/pulls\/(\d+)$/.exec(value);
+        const number = match ? Number(match[1]) : null;
+        const existing = pulls.find((pull) => Number(pull.number) === number) || pulls[0];
+        if (patch.state === 'open') {
+          return jsonResponse({ ...existing, state: 'open' });
+        }
+        return jsonResponse({ ...existing, ...patch, state: 'open' });
       }
       if (value === 'https://api.github.com/repos/acme/widget') {
         return repoResponse || jsonResponse({ default_branch: 'main' });
@@ -195,8 +202,8 @@ function makeFetch({ runId, zipBody, pulls = [], pullResponse, createResponse, r
   };
 }
 
-async function postRun({ runId, payload, branch, zipBody, pulls = [], pullResponse, createResponse, repoResponse }) {
-  const mock = makeFetch({ runId, zipBody: zipBody || artifactZip(runId, payload), pulls, pullResponse, createResponse, repoResponse });
+async function postRun({ runId, payload, branch, zipBody, pulls = [], createResponse, repoResponse }) {
+  const mock = makeFetch({ runId, zipBody: zipBody || artifactZip(runId, payload), pulls, createResponse, repoResponse });
   globalThis.fetch = mock.fetch;
   const response = await onRequestPost({
     request: {
@@ -281,7 +288,12 @@ async function postRun({ runId, payload, branch, zipBody, pulls = [], pullRespon
     payload: null,
     branch: 'jules/run-456',
     zipBody: fallbackZip,
-    pulls: [{ number: 77, html_url: 'https://github.com/acme/widget/pull/77', head: { ref: 'jules/run-456' } }],
+    pulls: [{
+      number: 77,
+      html_url: 'https://github.com/acme/widget/pull/77',
+      state: 'open',
+      head: { ref: 'jules/run-456' },
+    }],
   });
   assert.equal(result.response.status, 200);
   assert.equal(result.body.summary, summary);
@@ -318,7 +330,12 @@ async function postRun({ runId, payload, branch, zipBody, pulls = [], pullRespon
     runId: 4,
     payload: { branch: 'jules/run-999', committed: true, prNumber: null, prUrl: null },
     branch: 'main',
-    pulls: [{ number: 78, html_url: 'https://github.com/acme/widget/pull/78', head: { ref: 'jules/run-999' } }],
+    pulls: [{
+      number: 78,
+      html_url: 'https://github.com/acme/widget/pull/78',
+      state: 'open',
+      head: { ref: 'jules/run-999' },
+    }],
   });
   assert.equal(result.response.status, 200);
   assert.equal(result.body.meta.prNumber, 78, 'falls back to the PR for the workflow branch');
@@ -373,6 +390,77 @@ async function postRun({ runId, payload, branch, zipBody, pulls = [], pullRespon
   assert.equal(result.posted[0].base, 'main');
   assert.equal(result.posted[0].title, 'Gemini CLI: Add tests');
   assert.match(result.posted[0].body, /Workflow run: https:\/\/github.com\/acme\/widget\/actions\/runs\/6/);
+}
+
+// A closed, unmerged PR for the same branch is reopened and updated.
+{
+  const result = await postRun({
+    runId: 8,
+    payload: {
+      branch: 'jules/run-8',
+      committed: true,
+      prNumber: null,
+      prUrl: null,
+      title: 'Gemini CLI: Fix the typo',
+      baseBranch: 'main',
+    },
+    branch: 'jules/run-8',
+    pulls: [{
+      number: 77,
+      html_url: 'https://github.com/acme/widget/pull/77',
+      state: 'closed',
+      merged_at: null,
+      head: { ref: 'jules/run-8' },
+      title: 'old title',
+      body: 'old body',
+    }],
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.meta.prNumber, 77, 'reuses the closed PR number');
+  assert.equal(
+    result.body.meta.prUrl,
+    'https://github.com/acme/widget/pull/77',
+    'reuses the closed PR URL',
+  );
+  assert.equal(result.posted.length, 2, 'reopens then updates the PR');
+  assert.equal(result.posted[0].state, 'open', 'first PATCH reopens the PR');
+  assert.equal(result.posted[1].title, 'Gemini CLI: Fix the typo', 'second PATCH updates the title');
+  assert.match(result.posted[1].body, /Workflow run: https:\/\/github.com\/acme\/widget\/actions\/runs\/8/);
+}
+
+// A merged PR is not reused; a new PR is created for the same branch.
+{
+  const result = await postRun({
+    runId: 9,
+    payload: {
+      branch: 'jules/run-9',
+      committed: true,
+      prNumber: null,
+      prUrl: null,
+      title: 'Gemini CLI: Add a feature',
+      baseBranch: 'main',
+    },
+    branch: 'jules/run-9',
+    pulls: [{
+      number: 78,
+      html_url: 'https://github.com/acme/widget/pull/78',
+      state: 'closed',
+      merged_at: '2027-01-01T00:00:00Z',
+      head: { ref: 'jules/run-9' },
+      title: 'old title',
+      body: 'old body',
+    }],
+    createResponse: jsonResponse({ number: 99, html_url: 'https://github.com/acme/widget/pull/99' }, 201),
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.meta.prNumber, 99, 'creates a new PR after a merge');
+  assert.equal(
+    result.body.meta.prUrl,
+    'https://github.com/acme/widget/pull/99',
+    'returns the new PR URL',
+  );
+  assert.equal(result.posted.length, 1, 'does not update the merged PR');
+  assert.equal(result.posted[0].head, 'jules/run-9', 'creates the PR on the workflow branch');
 }
 
 // A failed default-branch lookup must not fail the summary.

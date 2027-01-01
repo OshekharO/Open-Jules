@@ -20,13 +20,20 @@ function jsonResponse(body, status = 200) {
   });
 }
 
-function installGithubMock({ fileExists = true } = {}) {
+function installGithubMock({ fileExists = true, missingBranch = null } = {}) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     const href = String(url);
     const method = init.method ?? 'GET';
     calls.push({ href, method, body: init.body, headers: init.headers });
 
+    if (href.includes('/heads/')) {
+      const name = decodeURIComponent(href.split('/heads/')[1]);
+      if (name === missingBranch) {
+        return jsonResponse({ message: 'Not Found' }, 404);
+      }
+      return jsonResponse({ name, commit: { sha: 'abc123' } });
+    }
     if (href.endsWith('/repos/acme/widgets')) {
       return jsonResponse({ default_branch: 'main' });
     }
@@ -313,6 +320,30 @@ function openSealed(sealed) {
   assert.equal(payload.inputs.branch, 'jules/run-43373690604');
 
   console.log('run updates branch OK');
+}
+
+// Run: a branch that no longer exists opens a fresh branch instead of failing.
+{
+  const calls = installGithubMock({ missingBranch: 'jules/gone' });
+  const result = await post(run, {
+    repo: 'acme/widgets',
+    prompt: 'start over',
+    branch: 'jules/gone',
+    userToken: TOKEN,
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.data.ok, true);
+  assert.equal(result.data.branch, null, 'reports that a new branch will be used');
+
+  const branchCheck = calls.find((call) => call.href.includes('/heads/'));
+  assert.equal(branchCheck?.method, 'GET', 'checks whether the update branch exists');
+
+  const dispatch = calls.find((call) => call.method === 'POST' && call.href.endsWith('/dispatches'));
+  const payload = JSON.parse(dispatch.body);
+  assert.equal('branch' in payload.inputs, false, 'omits the stale branch from the dispatch');
+
+  console.log('run falls back when branch is missing OK');
 }
 
 // Run: malformed branch names are rejected before any GitHub call.
