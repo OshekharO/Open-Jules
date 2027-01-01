@@ -172,8 +172,8 @@ jobs:
             exit 0
           fi
 
-          git config user.name 'jules-web[bot]'
-          git config user.email 'jules-web[bot]@users.noreply.github.com'
+          git config user.name 'OshekharO'
+          git config user.email '95137948+OshekharO@users.noreply.github.com'
 
           if [[ -n "$UPDATE_BRANCH" ]]; then
             branch="$UPDATE_BRANCH"

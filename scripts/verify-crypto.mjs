@@ -70,6 +70,16 @@ assert.ok(
   'workflow template must push to an existing branch',
 );
 assert.ok(
+  WORKFLOW_YAML.includes("git config user.name 'OshekharO'"),
+  'workflow template must use the configured commit author',
+);
+assert.ok(
+  WORKFLOW_YAML.includes(
+    "git config user.email '95137948+OshekharO@users.noreply.github.com'",
+  ),
+  'workflow template must use the configured commit email',
+);
+assert.ok(
   WORKFLOW_YAML.includes('gh pr create'),
   'workflow template must open a pull request',
 );

@@ -87,8 +87,8 @@ jobs:
             printf 'This PR was created with [Jules Web](https://jules-web.pages.dev). Workflow run: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > pr-body.md
 
-          git config user.name 'jules-web[bot]'
-          git config user.email 'jules-web[bot]@users.noreply.github.com'
+          git config user.name 'OshekharO'
+          git config user.email '95137948+OshekharO@users.noreply.github.com'
 
           if [[ -n "$UPDATE_BRANCH" ]]; then
             branch="$UPDATE_BRANCH"
