@@ -1,16 +1,43 @@
 const SECTION_META = [
-  { key: 'what', label: 'What' },
-  { key: 'why', label: 'Why' },
-  { key: 'impact', label: 'Impact' },
-  { key: 'measurement', label: 'Measurement' },
+  {
+    key: 'what',
+    label: 'What',
+    titleKey: 'runSummary.whatChanged',
+    labels: ['What', 'Что', '改动', '更改'],
+  },
+  {
+    key: 'why',
+    label: 'Why',
+    titleKey: 'runSummary.why',
+    labels: ['Why', 'Почему', '原因'],
+  },
+  {
+    key: 'impact',
+    label: 'Impact',
+    titleKey: 'runSummary.impact',
+    labels: ['Impact', 'Влияние', '影响'],
+  },
+  {
+    key: 'measurement',
+    label: 'Measurement',
+    titleKey: 'runSummary.measurement',
+    labels: ['Measurement', 'Измерение', '衡量'],
+  },
 ];
 
+const LABELS = SECTION_META.flatMap((section) => section.labels);
 const KEY_BY_LABEL = new Map(
-  SECTION_META.map((section) => [section.label.toLowerCase(), section.key]),
+  SECTION_META.flatMap((section) => section.labels.map((label) => [label.toLowerCase(), section.key])),
 );
 
-const SECTION_SEPARATOR = /(?=(?:💡|🎯|📊|🔬)\s*(?:What|Why|Impact|Measurement)\s*:)/gi;
-const SECTION_HEADING = /^\s*(?:💡|🎯|📊|🔬)\s*(What|Why|Impact|Measurement)\s*:\s*/i;
+const SECTION_SEPARATOR = new RegExp(
+  `(?=(?:💡|🎯|📊|🔬)\\s*(?:${LABELS.join('|')})\\s*:)`,
+  'gi',
+);
+const SECTION_HEADING = new RegExp(
+  `^\\s*(?:💡|🎯|📊|🔬)\\s*(${LABELS.join('|')})\\s*:\\s*`,
+  'i',
+);
 
 export function parseRunSummary(text) {
   if (typeof text !== 'string' || !text.trim()) return null;
@@ -46,5 +73,8 @@ export function parseRunSummary(text) {
     title: parsed.some((section) => section.key === 'what')
       ? 'What changed'
       : 'Run summary',
+    titleKey: parsed.some((section) => section.key === 'what')
+      ? 'runSummary.whatChanged'
+      : 'runSummary.title',
   };
 }

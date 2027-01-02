@@ -275,6 +275,8 @@ function openSealed(sealed) {
   const payload = JSON.parse(dispatch.body);
   assert.equal(payload.ref, 'main');
   assert.equal(payload.inputs.user_prompt, 'Add a setup section to the README');
+  assert.equal(payload.inputs.language, 'en', 'defaults to English');
+  assert.equal(result.data.language, 'en');
   assert.equal('gemini_model' in payload.inputs, false, 'blank model must use the workflow default');
   assert.equal('branch' in payload.inputs, false, 'blank branch must open a new PR');
 
@@ -299,6 +301,43 @@ function openSealed(sealed) {
   assert.equal(payload.inputs.gemini_model, 'gemini-3.8-flash');
 
   console.log('run with model OK');
+
+// Run: an explicit language is forwarded to the workflow.
+{
+  const calls = installGithubMock({ fileExists: true });
+  const result = await post(run, {
+    repo: 'acme/widgets',
+    prompt: 'bonjour',
+    language: 'ru',
+    userToken: TOKEN,
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.data.language, 'ru');
+
+  const dispatch = calls.find((call) => call.method === 'POST' && call.href.endsWith('/dispatches'));
+  const payload = JSON.parse(dispatch.body);
+  assert.equal(payload.inputs.language, 'ru');
+
+  console.log('run with language OK');
+}
+
+// Run: an unsupported language is rejected before any GitHub call.
+{
+  const calls = installGithubMock({ fileExists: true });
+  const result = await post(run, {
+    repo: 'acme/widgets',
+    prompt: 'hello',
+    language: 'fr',
+    userToken: TOKEN,
+  });
+
+  assert.equal(result.status, 400);
+  assert.match(result.data.error, /Language must be one of/);
+  assert.equal(calls.length, 0, 'invalid language must not call GitHub');
+
+  console.log('run rejects bad language OK');
+}
 }
 
 // Run: an existing branch is updated instead of opening a new PR.

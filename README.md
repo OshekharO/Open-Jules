@@ -5,8 +5,9 @@ Jules Web runs Gemini CLI on a GitHub repository through GitHub Actions. Each us
 ## What it does
 
 1. Sign in with GitHub (or paste a fine-grained token) and add a Gemini API key. Tick **Remember on this device** if you want the Gemini key to survive a refresh or a browser restart. A signed-in GitHub token is stored encrypted on the server and is not kept in the browser.
-2. Pick a repository and run **Setup repo**. This writes the encrypted `GEMINI_API_KEY` repository secret and installs `.github/workflows/jules-web-agent.yml` on the repository's default branch.
-3. Write a prompt, optionally choose a model and an existing branch, and run **Run task**. The workflow edits the checkout and commits or pushes. The app polls the run until it finishes, then creates or updates the pull request and links to it and its log.
+2. Choose a language in **Settings**. The interface uses that language, and the agent workflow writes the run summary prose in that language too.
+3. Pick a repository and run **Setup repo**. This writes the encrypted `GEMINI_API_KEY` repository secret and installs `.github/workflows/jules-web-agent.yml` on the repository's default branch.
+4. Write a prompt, optionally choose a model and an existing branch, and run **Run task**. The workflow edits the checkout and commits or pushes. The app polls the run until it finishes, then creates or updates the pull request and links to it and its log.
 
 Each chat is locked to the repository selected in it. Choosing a different repository in a chat starts a new chat with that repository; existing chats are left unchanged.
 

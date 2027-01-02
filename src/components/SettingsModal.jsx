@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n.jsx';
 import {
   Alert,
   Check,
@@ -15,42 +16,18 @@ import {
 } from './Icons.jsx';
 
 const PERMISSIONS = [
-  {
-    name: 'Metadata',
-    access: 'Read-only',
-    detail: 'Lists the repositories the app or token can reach.',
-  },
-  {
-    name: 'Contents',
-    access: 'Read and write',
-    detail: 'Reads the workflow sha and writes the agent workflow file and commits.',
-  },
-  {
-    name: 'Pull requests',
-    access: 'Read and write',
-    detail: 'Creates the pull request and updates its title and body.',
-  },
-  {
-    name: 'Workflows',
-    access: 'Read and write',
-    detail: 'Required for any write under .github/workflows/.',
-  },
-  {
-    name: 'Actions',
-    access: 'Read and write',
-    detail: 'Stores the Gemini secret and dispatches the workflow.',
-  },
-  {
-    name: 'Secrets',
-    access: 'Read and write',
-    detail: 'Writes the encrypted Gemini key to repository secrets.',
-  },
+  'metadata',
+  'contents',
+  'pull-requests',
+  'workflows',
+  'actions',
+  'secrets',
 ];
 
 const THEME_OPTIONS = [
-  { id: 'system', label: 'System', hint: 'Follow your device', icon: <Monitor size={20} /> },
-  { id: 'light', label: 'Light', hint: 'Warm paper light', icon: <Sun size={20} /> },
-  { id: 'dark', label: 'Dark', hint: 'Easy on the eyes', icon: <Moon size={20} /> },
+  { id: 'system', icon: <Monitor size={20} /> },
+  { id: 'light', icon: <Sun size={20} /> },
+  { id: 'dark', icon: <Moon size={20} /> },
 ];
 
 export default function SettingsModal({
@@ -59,6 +36,7 @@ export default function SettingsModal({
   geminiKey,
   remember,
   theme,
+  language,
   chatCount,
   storageError,
   notice,
@@ -68,8 +46,17 @@ export default function SettingsModal({
   onSignIn,
   onSignOut,
   onThemeChange,
+  onLanguageChange,
   onClearChats,
 }) {
+  const t = useT();
+  const LANGUAGE_OPTIONS = [
+    { id: 'en', label: t('settings.language.en'), hint: t('settings.interface') },
+    { id: 'zh', label: t('settings.language.zh'), hint: t('settings.interface') },
+    { id: 'ru', label: t('settings.language.ru'), hint: t('settings.interface') },
+  ];
+  const themeLabel = (id) => t(`settings.theme.${id}`);
+  const themeHint = (id) => t(`settings.theme.${id}Hint`);
   const signedIn = Boolean(account);
   const [tokenDraft, setTokenDraft] = useState(token);
   const [keyDraft, setKeyDraft] = useState(geminiKey);
@@ -148,7 +135,7 @@ export default function SettingsModal({
   const keyField = (
     <div className="field">
       <label className="label" htmlFor="settings-key">
-        Gemini API key
+        {t('settings.geminiKey')}
       </label>
       <div className="input-with-action">
         <input
@@ -165,14 +152,13 @@ export default function SettingsModal({
           type="button"
           className="icon-button input-action"
           onClick={() => setShowKey((value) => !value)}
-          aria-label={showKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
+          aria-label={showKey ? t('settings.hideGeminiKey') : t('settings.showGeminiKey')}
         >
           {showKey ? <EyeOff size={17} /> : <Eye size={17} />}
         </button>
       </div>
       <p className="hint">
-        Stored as the <code>GEMINI_API_KEY</code> repository secret, encrypted with
-        LibSodium sealed box before it leaves this app.
+        {t('settings.keyHint')}
       </p>
     </div>
   );
@@ -194,10 +180,10 @@ export default function SettingsModal({
       >
         <header className="modal-head">
           <div>
-            <p className="eyebrow">Preferences</p>
-            <h2 id="settings-title">Settings</h2>
+            <p className="eyebrow">{t('settings.preferences')}</p>
+            <h2 id="settings-title">{t('settings.title')}</h2>
           </div>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close settings">
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t('settings.close')}>
             <Close size={20} />
           </button>
         </header>
@@ -212,15 +198,15 @@ export default function SettingsModal({
         <div className="modal-body">
           <section className="settings-section">
             <div className="settings-section-head">
-              <h3>{signedIn ? 'Account' : 'Credentials'}</h3>
+              <h3>{t(signedIn ? 'settings.account' : 'settings.credentials')}</h3>
               <span className="settings-pill">
                 {signedIn ? (
                   <>
-                    <Github size={13} /> Signed in
+                    <Github size={13} /> {t('settings.signedIn')}
                   </>
                 ) : (
                   <>
-                    <Gear size={13} /> Per request
+                    <Gear size={13} /> {t('settings.perRequest')}
                   </>
                 )}
               </span>
@@ -238,28 +224,21 @@ export default function SettingsModal({
                   )}
                   <div className="account-card-copy">
                     <strong>{account.login}</strong>
-                    <small>{account.email || 'GitHub account'}</small>
+                    <small>{account.email || t('settings.githubAccount')}</small>
                   </div>
                   <button type="button" className="button button-secondary" onClick={onSignOut}>
-                    Sign out
+                    {t('settings.signOut')}
                   </button>
                 </div>
 
-                <p className="settings-section-copy">
-                  Your GitHub token is encrypted on the server and used only for your
-                  requests. It is not kept in this browser. Tasks run against repositories
-                  where the Jules Web GitHub App is installed.
-                </p>
+                <p className="settings-section-copy">{t('settings.accountCopy')}</p>
 
                 {keyField}
 
                 <label className="switch-row">
                   <span>
-                    <strong>Remember on this device</strong>
-                    <small>
-                      The Gemini key is saved in this browser&apos;s local storage when
-                      enabled.
-                    </small>
+                    <strong>{t('settings.remember')}</strong>
+                    <small>{t('settings.rememberHint')}</small>
                   </span>
                   <input
                     type="checkbox"
@@ -270,8 +249,7 @@ export default function SettingsModal({
 
                 {rememberDraft ? (
                   <p className="settings-warning">
-                    <Alert size={15} /> The saved copy is plain text. Anyone using this
-                    browser profile can read it.
+                    <Alert size={15} /> {t('app.storageWarning')}
                   </p>
                 ) : null}
 
@@ -279,10 +257,10 @@ export default function SettingsModal({
 
                 <div className="settings-actions">
                   <button type="button" className="button button-ghost" onClick={onSignOut}>
-                    Sign out
+                    {t('settings.signOut')}
                   </button>
                   <button type="button" className="button button-primary" onClick={handleSave}>
-                    Save changes
+                    {t('settings.saveChanges')}
                   </button>
                 </div>
               </>
@@ -290,19 +268,17 @@ export default function SettingsModal({
               <>
                 <div className="settings-signin">
                   <div className="settings-signin-copy">
-                    <strong>Prefer a secure sign-in?</strong>
-                    <small>
-                      Use the GitHub App to avoid storing a personal token in this browser.
-                    </small>
+                    <strong>{t('settings.signInPrompt')}</strong>
+                    <small>{t('settings.signInHint')}</small>
                   </div>
                   <button type="button" className="button button-secondary" onClick={onSignIn}>
-                    <Github size={16} /> Sign in with GitHub
+                    <Github size={16} /> {t('settings.signInGitHub')}
                   </button>
                 </div>
 
                 <div className="field">
                   <label className="label" htmlFor="settings-token">
-                    GitHub token
+                    {t('settings.githubToken')}
                   </label>
                   <div className="input-with-action">
                     <input
@@ -319,25 +295,20 @@ export default function SettingsModal({
                       type="button"
                       className="icon-button input-action"
                       onClick={() => setShowToken((value) => !value)}
-                      aria-label={showToken ? 'Hide GitHub token' : 'Show GitHub token'}
+                      aria-label={showToken ? t('settings.hideToken') : t('settings.showToken')}
                     >
                       {showToken ? <EyeOff size={17} /> : <Eye size={17} />}
                     </button>
                   </div>
-                  <p className="hint">
-                    Fine-grained token with Metadata (read), Contents, Pull requests,
-                    Workflows, Actions and Secrets (read/write).
-                  </p>
+                  <p className="hint">{t('settings.tokenHint')}</p>
                 </div>
 
                 {keyField}
 
                 <label className="switch-row">
                   <span>
-                    <strong>Remember on this device</strong>
-                    <small>
-                      Both values are saved in this browser&apos;s local storage when enabled.
-                    </small>
+                    <strong>{t('settings.remember')}</strong>
+                    <small>{t('settings.rememberHint')}</small>
                   </span>
                   <input
                     type="checkbox"
@@ -348,8 +319,7 @@ export default function SettingsModal({
 
                 {rememberDraft ? (
                   <p className="settings-warning">
-                    <Alert size={15} /> The saved copy is plain text. Anyone using this
-                    browser profile can read it.
+                    <Alert size={15} /> {t('app.storageWarning')}
                   </p>
                 ) : null}
 
@@ -357,10 +327,10 @@ export default function SettingsModal({
 
                 <div className="settings-actions">
                   <button type="button" className="button button-ghost" onClick={onForget}>
-                    Forget credentials
+                    {t('settings.forgetCredentials')}
                   </button>
                   <button type="button" className="button button-primary" onClick={handleSave}>
-                    Save changes
+                    {t('settings.saveChanges')}
                   </button>
                 </div>
               </>
@@ -369,10 +339,10 @@ export default function SettingsModal({
 
           <section className="settings-section">
             <div className="settings-section-head">
-              <h3>Appearance</h3>
-              <span className="settings-pill">Theme</span>
+              <h3>{t('settings.appearance')}</h3>
+              <span className="settings-pill">{t('settings.theme')}</span>
             </div>
-            <div className="theme-options" role="radiogroup" aria-label="Appearance">
+            <div className="theme-options" role="radiogroup" aria-label={t('settings.appearance')}>
               {THEME_OPTIONS.map((option) => (
                 <label
                   key={option.id}
@@ -387,45 +357,78 @@ export default function SettingsModal({
                   />
                   <span className="theme-option-icon">{option.icon}</span>
                   <span className="theme-option-text">
-                    <strong>{option.label}</strong>
-                    <small>{option.hint}</small>
+                    <strong>{themeLabel(option.id)}</strong>
+                    <small>{themeHint(option.id)}</small>
                   </span>
                   {theme === option.id ? <Check size={16} className="theme-check" /> : null}
                 </label>
               ))}
             </div>
-            <p className="hint">Theme changes apply immediately. &quot;System&quot; follows your device.</p>
+            <p className="hint">{t('settings.themeHint')}</p>
+          </section>
+
+          <section className="settings-section">
+            <div className="settings-section-head">
+              <h3>{t('settings.language')}</h3>
+              <span className="settings-pill">{t('settings.interface')}</span>
+            </div>
+            <div
+              className="theme-options"
+              role="radiogroup"
+              aria-label={t('settings.language')}
+            >
+              {LANGUAGE_OPTIONS.map((option) => (
+                <label
+                  key={option.id}
+                  className={`theme-option ${language === option.id ? 'is-selected' : ''}`}
+                >
+                  <input
+                    type="radio"
+                    name="language"
+                    value={option.id}
+                    checked={language === option.id}
+                    onChange={() => onLanguageChange(option.id)}
+                  />
+                  <span className="theme-option-icon">Aa</span>
+                  <span className="theme-option-text">
+                    <strong>{option.label}</strong>
+                    <small>{option.hint}</small>
+                  </span>
+                  {language === option.id ? <Check size={16} className="theme-check" /> : null}
+                </label>
+              ))}
+            </div>
+            <p className="hint">{t('settings.languageHint')}</p>
           </section>
 
           <section className="settings-section chats-section">
             <div className="settings-section-head">
-              <h3>Chats</h3>
-              <span className="settings-pill">{chatCount} saved</span>
+              <h3>{t('settings.chats')}</h3>
+              <span className="settings-pill">
+                {t('settings.chatCount', { count: chatCount })}
+              </span>
             </div>
             <div className={`chats-card ${confirmClear ? 'is-confirming' : ''}`}>
               <div className="chats-card-copy">
-                <p className="settings-section-copy">
-                  Conversations are stored in this browser. Clearing them removes every
-                  message and cannot be undone.
-                </p>
+                <p className="settings-section-copy">{t('settings.chatHint')}</p>
               </div>
               {confirmClear ? (
                 <div className="chats-confirm">
-                  <p>Delete all conversations? This cannot be undone.</p>
+                  <p>{t('settings.deleteAllConfirm')}</p>
                   <div className="confirm-actions">
                     <button
                       type="button"
                       className="button button-secondary"
                       onClick={() => setConfirmClear(false)}
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                     <button
                       type="button"
                       className="button button-danger"
                       onClick={handleClearChats}
                     >
-                      Delete all
+                      {t('settings.deleteAll')}
                     </button>
                   </div>
                 </div>
@@ -435,7 +438,7 @@ export default function SettingsModal({
                   className="button button-danger-ghost chats-clear"
                   onClick={() => setConfirmClear(true)}
                 >
-                  <Trash size={16} /> Clear all chats
+                  <Trash size={16} /> {t('settings.clearAllChats')}
                 </button>
               )}
             </div>
@@ -443,17 +446,17 @@ export default function SettingsModal({
 
           <section className="settings-section">
             <div className="settings-section-head">
-              <h3>Token permissions</h3>
-              <span className="settings-pill">Fine-grained</span>
+              <h3>{t('settings.tokenPermissions')}</h3>
+              <span className="settings-pill">{t('settings.fineGrained')}</span>
             </div>
             <ul className="permission-compact">
-              {PERMISSIONS.map((permission) => (
-                <li key={permission.name}>
+              {PERMISSIONS.map((slug) => (
+                <li key={slug}>
                   <div>
-                    <strong>{permission.name}</strong>
-                    <span>{permission.detail}</span>
+                    <strong>{t(`settings.permissions.${slug}.title`)}</strong>
+                    <span>{t(`settings.permissions.${slug}.detail`)}</span>
                   </div>
-                  <b>{permission.access}</b>
+                  <b>{t(`settings.permissions.${slug}.access`)}</b>
                 </li>
               ))}
             </ul>
@@ -463,7 +466,7 @@ export default function SettingsModal({
               target="_blank"
               rel="noreferrer"
             >
-              GitHub fine-grained token docs
+              {t('settings.permissionDocs')}
               <External size={14} />
             </a>
           </section>
@@ -471,11 +474,10 @@ export default function SettingsModal({
 
         <footer className="modal-foot">
           <p>
-            <Alert size={14} /> Jules Web can make mistakes. Review the run log and pull
-            request before merging.
+            <Alert size={14} /> {t('settings.disclaimer')}
           </p>
           <button type="button" className="button button-primary" onClick={onClose}>
-            Done
+            {t('settings.done')}
           </button>
         </footer>
       </div>

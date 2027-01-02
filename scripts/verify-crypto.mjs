@@ -62,6 +62,18 @@ assert.ok(
   'workflow template must pass the model input to the action',
 );
 assert.ok(
+  WORKFLOW_YAML.includes("description: 'Language for the run summary prose (en, zh, or ru)'"),
+  'workflow template must declare the language input',
+);
+assert.ok(
+  WORKFLOW_YAML.includes('Write all explanation prose in the language selected'),
+  'workflow template must instruct the model to write localized prose',
+);
+assert.ok(
+  WORKFLOW_YAML.includes('Keep the four headings exactly as written'),
+  'workflow template must keep stable summary headings',
+);
+assert.ok(
   WORKFLOW_YAML.includes('push_args=(--set-upstream origin "$branch")'),
   'workflow template must push the agent branch',
 );

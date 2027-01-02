@@ -21,6 +21,11 @@ on:
         required: false
         default: ''
         type: string
+      language:
+        description: 'Language for the run summary prose (en, zh, or ru)'
+        required: false
+        default: 'en'
+        type: string
 jobs:
   run-gemini:
     runs-on: ubuntu-latest
@@ -45,6 +50,8 @@ jobs:
             Make the requested changes directly in the working tree. Do not commit or push; a later step commits and opens a pull request.
 
             Request: \${{ inputs.user_prompt }}
+
+            Write all explanation prose in the language selected by the language input (en, zh, or ru). Keep the four headings exactly as written so the summary can be parsed.
 
             When you are done, output a pull request description in this exact format:
             💡 What: <what changed>

@@ -19,6 +19,33 @@ const sample = `💡 What: Added comprehensive local setup and installation inst
 
 {
   const summary = parseRunSummary(
+    '💡 改动: 更新了 README。\n' +
+      '🎯 原因: 让本地运行更清楚。\n' +
+      '📊 影响: 改善了新用户的上手体验。\n' +
+      '🔬 衡量: 已手动检查 Markdown 结构。',
+  );
+  assert.ok(summary, 'Chinese summary parses');
+  assert.equal(summary.titleKey, 'runSummary.whatChanged');
+  assert.equal(summary.sections.length, 4);
+  assert.equal(summary.sections[0].label, 'What');
+  assert.match(summary.sections[0].text, /README/);
+}
+
+{
+  const summary = parseRunSummary(
+    '💡 Что: обновил README.\n' +
+      '🎯 Почему: чтобы запуск был понятнее.\n' +
+      '📊 Влияние: улучшил первый опыт.\n' +
+      '🔬 Измерение: проверил вручную.',
+  );
+  assert.ok(summary, 'Russian summary parses');
+  assert.equal(summary.titleKey, 'runSummary.whatChanged');
+  assert.equal(summary.sections.length, 4);
+  assert.equal(summary.sections[0].label, 'What');
+}
+
+{
+  const summary = parseRunSummary(
     'Here is the result.\n\n' +
       '💡 What: Changed one thing.\n' +
       '🎯 Why: It matters.\n' +

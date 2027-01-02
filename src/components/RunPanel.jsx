@@ -1,59 +1,81 @@
 import { Alert, Check, Clock, Folder, External, Spinner } from './Icons.jsx';
+import { useT } from '../i18n.jsx';
 
 const PHASES = {
   queued: {
     icon: <Spinner size={18} />,
-    title: 'Starting',
-    detail: 'Preparing the repository and dispatching the workflow.',
+    titleKey: 'run.queued.title',
+    detailKey: 'run.queued.detail',
   },
   'setting up': {
     icon: <Spinner size={18} />,
-    title: 'Setting up repository',
-    detail: 'Writing the encrypted Gemini secret and the agent workflow.',
+    titleKey: 'run.settingUp.title',
+    detailKey: 'run.settingUp.detail',
   },
   dispatching: {
     icon: <Spinner size={18} />,
-    title: 'Dispatching workflow',
-    detail: 'Asking GitHub Actions to start a run on the default branch.',
+    titleKey: 'run.dispatching.title',
+    detailKey: 'run.dispatching.detail',
   },
   running: {
     icon: null,
-    title: 'Run in progress',
-    detail: 'Gemini CLI is working in the runner. Changes are committed after it finishes.',
+    titleKey: 'run.running.title',
+    detailKey: 'run.running.detail',
   },
   success: {
     icon: <Check size={19} />,
-    title: 'Run completed',
-    detail: 'The workflow finished successfully. If files changed, a commit or pull request was created.',
+    titleKey: 'run.success.title',
+    detailKey: 'run.success.detail',
   },
   failure: {
     icon: <Alert size={19} />,
-    title: 'Run failed',
-    detail: 'The workflow did not finish successfully. Open the run log to see which step failed.',
+    titleKey: 'run.failure.title',
+    detailKey: 'run.failure.detail',
   },
   error: {
     icon: <Alert size={19} />,
-    title: 'Could not run the task',
-    detail: '',
+    titleKey: 'run.error.title',
+    detailKey: '',
   },
   timeout: {
     icon: <Clock size={19} />,
-    title: 'The run never appeared',
-    detail: 'GitHub Actions did not report a run for this dispatch within the hour.',
+    titleKey: 'run.timeout.title',
+    detailKey: 'run.timeout.detail',
   },
 };
-
-function statusLabel(status) {
-  if (status === 'queued') return 'Waiting for a runner';
-  if (status === 'in_progress') return 'In progress';
-  if (status === 'completed') return 'Completed';
-  return status || 'Pending';
-}
 
 export default function RunPanel({ run }) {
   if (!run) return null;
 
-  const phase = PHASES[run.phase] || PHASES.queued;
+  const t = useT();
+  const source = PHASES[run.phase] || PHASES.queued;
+  const phase = {
+    ...source,
+    title: t(source.titleKey),
+    detail: source.detailKey ? t(source.detailKey) : '',
+  };
+  const statusLabel = (status) =>
+    t(
+      {
+        queued: 'run.status.queued',
+        in_progress: 'run.status.inProgress',
+        completed: 'run.status.completed',
+      }[status] || 'run.status.pending',
+    );
+  const conclusionLabel = (conclusion) =>
+    t(
+      {
+        success: 'run.conclusion.success',
+        failure: 'run.conclusion.failure',
+        cancelled: 'run.conclusion.cancelled',
+        skipped: 'run.conclusion.skipped',
+        timed_out: 'run.conclusion.timedOut',
+        action_required: 'run.conclusion.actionRequired',
+        neutral: 'run.conclusion.neutral',
+        stale: 'run.conclusion.stale',
+        pushed: 'run.conclusion.pushed',
+      }[conclusion] || 'run.conclusion.unknown',
+    );
   const active = ['queued', 'setting up', 'dispatching', 'running'].includes(run.phase);
   const runData = run.run;
   const isSuccess = run.phase === 'success';
@@ -74,7 +96,7 @@ export default function RunPanel({ run }) {
         <div className="run-panel-titles">
           <p className="run-panel-title">
             {phase.title}
-            {active ? <span className="run-live">live</span> : null}
+            {active ? <span className="run-live">{t('run.live')}</span> : null}
           </p>
           <p className="run-panel-detail">
             {run.phase === 'running' && runData
@@ -88,10 +110,10 @@ export default function RunPanel({ run }) {
 
       <div className="run-panel-meta">
         <span className="run-panel-repo">
-          <Folder size={13} /> {run.repo || 'No repository'}
+          <Folder size={13} /> {run.repo || t('run.noRepository')}
         </span>
         {run.model ? <span className="run-panel-model">{run.model}</span> : null}
-        {run.branch ? <span className="run-panel-branch">to {run.branch}</span> : null}
+        {run.branch ? <span className="run-panel-branch">{t('run.toBranch', { branch: run.branch })}</span> : null}
       </div>
 
       {runData?.htmlUrl ? (
@@ -101,7 +123,7 @@ export default function RunPanel({ run }) {
           target="_blank"
           rel="noreferrer"
         >
-          {isSuccess || isFailure ? 'View the GitHub run' : 'Follow the run'}
+          {isSuccess || isFailure ? t('run.viewRun') : t('run.followRun')}
           <External size={13} />
         </a>
       ) : null}
@@ -112,8 +134,8 @@ export default function RunPanel({ run }) {
             className={`status-dot status-${runData.status || 'unknown'}`}
             aria-hidden="true"
           />
-          GitHub run #{runData.id}
-          {runData.conclusion ? ` · ${runData.conclusion}` : ''}
+          {t('run.githubRun', { id: runData.id })}
+          {runData.conclusion ? ` · ${conclusionLabel(runData.conclusion)}` : ''}
         </div>
       ) : null}
 
@@ -125,27 +147,31 @@ export default function RunPanel({ run }) {
         <div className="run-error-notice" role="alert">
           <strong>{error.message}</strong>
           {error.hint ? <span className="run-error-hint">{error.hint}</span> : null}
-          {typeof error.status === 'number' ? <span>HTTP {error.status}</span> : null}
-          {error.cfRay ? <span>Cloudflare Ray {error.cfRay}</span> : null}
+          {typeof error.status === 'number' ? <span>{t('run.http', { status: error.status })}</span> : null}
+          {error.cfRay ? <span>{t('run.cloudflareRay', { ray: error.cfRay })}</span> : null}
         </div>
       ) : null}
 
       {showError ? (
         <details className="run-panel-details">
-          <summary>Show error details</summary>
+          <summary>{t('run.showErrorDetails')}</summary>
           {error ? <p className="run-error-step">{error.message}</p> : null}
           {error?.hint ? <p className="run-error-hint">{error.hint}</p> : null}
           {error && typeof error.status === 'number' ? (
-            <p className="run-error-step">HTTP {error.status}</p>
+            <p className="run-error-step">{t('run.http', { status: error.status })}</p>
           ) : null}
           {error?.cfRay ? (
-            <p className="run-error-step">Cloudflare Ray {error.cfRay}</p>
+            <p className="run-error-step">{t('run.cloudflareRay', { ray: error.cfRay })}</p>
           ) : null}
-          {run.error.step ? <p className="run-error-step">Step: {run.error.step}</p> : null}
+          {run.error.step ? (
+            <p className="run-error-step">{t('run.step', { step: run.error.step })}</p>
+          ) : null}
           {run.error.githubStatus ? (
             <p className="run-error-step">
-              GitHub {run.error.githubStatus}
-              {run.error.githubMessage ? `: ${run.error.githubMessage}` : '.'}
+              {t('run.githubStatus', {
+                status: run.error.githubStatus,
+                message: run.error.githubMessage ? `: ${run.error.githubMessage}` : '.',
+              })}
             </p>
           ) : null}
           {run.error.githubBody ? (

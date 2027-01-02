@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatRelativeTime } from '../chats.js';
+import { useI18n } from '../i18n.jsx';
 import { Clock, Gear, Lock, Plus, Sparkle, Trash } from './Icons.jsx';
 
 export default function Sidebar({
@@ -13,6 +14,7 @@ export default function Sidebar({
   onCloseSidebar,
   chatStorageError,
 }) {
+  const { language, t } = useI18n();
   const [isMobile, setIsMobile] = useState(() =>
     typeof window === 'undefined'
       ? false
@@ -45,7 +47,7 @@ export default function Sidebar({
       />
       <aside
         className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}
-        aria-label="Chats"
+        aria-label={t('sidebar.history')}
         inert={isMobile && !sidebarOpen ? true : undefined}
       >
         <div className="sidebar-brand">
@@ -54,23 +56,23 @@ export default function Sidebar({
           </span>
           <span className="brand-text">
             <strong>Jules Web</strong>
-            <small>Run agents on your repo</small>
+            <small>{t('sidebar.brandSubtitle')}</small>
           </span>
         </div>
 
         <button type="button" className="new-chat" onClick={onNewChat}>
           <Plus size={18} />
-          New chat
+          {t('sidebar.newChat')}
         </button>
 
         <div className="chat-list-head">
-          <span>Chats</span>
+          <span>{t('sidebar.chats')}</span>
           <span>{chats.length}</span>
         </div>
 
-        <nav className="chat-list" aria-label="Chat history">
+        <nav className="chat-list" aria-label={t('sidebar.history')}>
           {chats.length === 0 ? (
-            <p className="chat-list-empty">No chats yet.</p>
+            <p className="chat-list-empty">{t('sidebar.empty')}</p>
           ) : (
             chats.map((chat) => (
               <div
@@ -88,15 +90,15 @@ export default function Sidebar({
                   </span>
                   <span className="chat-item-time">
                     <Clock size={12} />
-                    {formatRelativeTime(chat.updatedAt)}
+                    {formatRelativeTime(chat.updatedAt, language)}
                   </span>
                 </button>
                 <button
                   type="button"
                   className="chat-item-delete"
                   onClick={(event) => onDeleteChat(chat.id, event)}
-                  aria-label={`Delete chat ${chat.title}`}
-                  title="Delete chat"
+                  aria-label={t('sidebar.deleteChat', { title: chat.title })}
+                  title={t('sidebar.deleteChatTitle')}
                 >
                   <Trash size={14} />
                 </button>
@@ -110,11 +112,11 @@ export default function Sidebar({
             <p className="sidebar-storage-warning">{chatStorageError}</p>
           ) : null}
           <p className="sidebar-note">
-            <Lock size={13} /> Credentials stay in this browser
+            <Lock size={13} /> {t('sidebar.note')}
           </p>
           <button type="button" className="settings-button" onClick={onOpenSettings}>
             <Gear size={18} />
-            Settings
+            {t('sidebar.settings')}
           </button>
         </div>
       </aside>

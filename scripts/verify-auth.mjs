@@ -368,7 +368,13 @@ async function loginAndCallback(env) {
   assert.equal(dispatched.data.ok, true);
   const dispatchCall = githubCalls.find((call) => call.href.endsWith('/dispatches'));
   assert.equal(dispatchCall.headers.authorization, `Bearer ${SESSION_TOKEN}`);
-  assert.equal(dispatchCall.body, JSON.stringify({ ref: 'main', inputs: { user_prompt: 'Add a test' } }));
+  assert.equal(
+    dispatchCall.body,
+    JSON.stringify({
+      ref: 'main',
+      inputs: { user_prompt: 'Add a test', language: 'en' },
+    }),
+  );
   console.log('session auth for /api/repos and /api/run OK');
 }
 

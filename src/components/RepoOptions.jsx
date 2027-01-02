@@ -1,4 +1,5 @@
 import { ArrowRight, Folder, Refresh, Spinner } from './Icons.jsx';
+import { useT } from '../i18n.jsx';
 
 export default function RepoOptions({
   repos,
@@ -8,10 +9,15 @@ export default function RepoOptions({
   error,
   lockedRepo,
 }) {
+  const t = useT();
   return (
-    <div className="repo-options" role="group" aria-label="Choose a repository">
+    <div
+      className="repo-options"
+      role="group"
+      aria-label={t('repoOptions.choose')}
+    >
       <div className="repo-options-head">
-        <p className="repo-options-title">Choose a repository</p>
+        <p className="repo-options-title">{t('repoOptions.choose')}</p>
         <button
           type="button"
           className="repo-options-reload"
@@ -19,14 +25,14 @@ export default function RepoOptions({
           disabled={loading}
         >
           {loading ? <Spinner size={13} /> : <Refresh size={13} />}
-          {loading ? 'Loading' : 'Reload'}
+          {loading ? t('repoOptions.loading') : t('repoOptions.reload')}
         </button>
       </div>
 
       <div className="repo-options-list">
         {repos.map((repo) => {
           const meta = [
-            repo.private ? 'Private' : null,
+            repo.private ? t('repoOptions.private') : null,
             repo.defaultBranch,
           ]
             .filter(Boolean)
@@ -56,12 +62,11 @@ export default function RepoOptions({
       {error ? <p className="repo-options-error">{error}</p> : null}
       {lockedRepo ? (
         <p className="repo-options-note">
-          This chat is locked to <code>{lockedRepo}</code>. Choosing a different
-          repository starts a new chat.
+          {t('repoOptions.lockedNote', { repo: lockedRepo })}
         </p>
       ) : null}
       {repos.length === 0 && !error ? (
-        <p className="repo-options-empty">No repositories available.</p>
+        <p className="repo-options-empty">{t('repoOptions.empty')}</p>
       ) : null}
     </div>
   );

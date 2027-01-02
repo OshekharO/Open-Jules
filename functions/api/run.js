@@ -16,11 +16,12 @@ const MAX_MODEL_LENGTH = 100;
 const MODEL_PATTERN = /^[A-Za-z0-9._:-]+$/;
 const MAX_BRANCH_LENGTH = 255;
 const BRANCH_PATTERN = /^(?!-)[A-Za-z0-9._/-]+$/;
+const LANGUAGES = new Set(['en', 'zh', 'ru']);
 
 async function runRequest(context) {
   const body = await readJson(context.request);
   if (!body) {
-    return fail('Expected a JSON body with { repo, prompt, userToken, model?, branch? }.', 400);
+    return fail('Expected a JSON body with { repo, prompt, userToken, model?, branch?, language? }.', 400);
   }
 
   const slug = parseRepoSlug(body.repo);
@@ -42,6 +43,14 @@ async function runRequest(context) {
   }
   if (model && !MODEL_PATTERN.test(model)) {
     return fail('Model must use only letters, digits, dots, colons, hyphens, or underscores.', 400);
+  }
+
+  const language =
+    typeof body.language === 'string' && body.language.trim()
+      ? body.language.trim()
+      : 'en';
+  if (!LANGUAGES.has(language)) {
+    return fail('Language must be one of: en, zh, ru.', 400);
   }
 
   let branch = typeof body.branch === 'string' ? body.branch.trim() : '';
@@ -79,7 +88,7 @@ async function runRequest(context) {
   }
 
   // Omit inputs when blank so the workflow defaults apply.
-  const inputs = { user_prompt: prompt };
+  const inputs = { user_prompt: prompt, language };
   if (model) inputs.gemini_model = model;
   if (branch) inputs.branch = branch;
 
@@ -101,6 +110,7 @@ async function runRequest(context) {
       repo: `${slug.owner}/${slug.name}`,
       ref,
       model: model || DEFAULT_GEMINI_MODEL,
+      language,
       branch: branch || null,
       workflowPath: WORKFLOW_PATH,
       dispatchedAt,

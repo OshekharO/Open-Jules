@@ -21,26 +21,21 @@ import RunPanel from './RunPanel.jsx';
 import RunSummary from './RunSummary.jsx';
 import { parseRunSummary } from '../runSummary.js';
 import { getBranchForRepo } from '../repoBranches.js';
-
-const SUGGESTIONS = [
-  'Add input validation to the signup form',
-  'Write a README with local setup steps',
-  'Refactor the API client to use async/await',
-  'Fix the failing test in the auth module',
-];
+import { useT } from '../i18n.jsx';
 
 function MessageActions({ action, onOpenSettings, onReloadOptions }) {
+  const t = useT();
   if (action.type === 'open-settings') {
     return (
       <button type="button" className="message-action" onClick={onOpenSettings}>
-        <Gear size={16} /> Open settings
+        <Gear size={16} /> {t('chat.action.openSettings')}
       </button>
     );
   }
   if (action.type === 'reload-repos') {
     return (
       <button type="button" className="message-action" onClick={onReloadOptions}>
-        <Refresh size={16} /> Reload repositories
+        <Refresh size={16} /> {t('chat.action.reloadRepos')}
       </button>
     );
   }
@@ -54,6 +49,7 @@ function AssistantMessage({
   onReloadOptions,
   onPickRepo,
 }) {
+  const t = useT();
   const showOptions = Boolean(message.options);
   const summary = message.content ? parseRunSummary(message.content) : null;
   return (
@@ -68,7 +64,7 @@ function AssistantMessage({
           <Markdown text={message.content} />
         ) : message.run &&
           ['queued', 'setting up', 'dispatching', 'running'].includes(message.run.phase) ? (
-          <span className="assistant-thinking">Working on it…</span>
+          <span className="assistant-thinking">{t('chat.working')}</span>
         ) : null}
         {message.run ? <RunPanel run={message.run} /> : null}
         {showOptions ? (
@@ -106,7 +102,7 @@ function AssistantMessage({
         ) : null}
         {message.prError ? (
           <div className="message-pr-error" role="alert">
-            <strong>Pull request not ready.</strong> {message.prError}
+            <strong>{t('chat.pullRequestNotReady')}</strong> {message.prError}
           </div>
         ) : null}
       </div>
@@ -115,24 +111,23 @@ function AssistantMessage({
 }
 
 function Welcome({ token, geminiKey, account, onOpenSettings, onDraftChange }) {
+  const t = useT();
+  const suggestions = [1, 2, 3, 4].map((index) => t(`welcome.suggestion.${index}`));
   const hasGithub = Boolean(account) || token.trim().length > 0;
   const missingCreds = !hasGithub || !geminiKey.trim();
   const missingPrompt = !hasGithub
-    ? 'Sign in with GitHub and add a Gemini key to run tasks.'
+    ? t('welcome.missingSignInKey')
     : !geminiKey.trim()
-      ? 'Add a Gemini API key to run tasks.'
+      ? t('welcome.missingKey')
       : '';
   return (
     <div className="welcome">
       <span className="welcome-mark" aria-hidden="true">
         <Sparkle size={30} />
       </span>
-      <p className="welcome-eyebrow">Open-source Jules alternative</p>
-      <h1>What should we build?</h1>
-      <p className="welcome-subtitle">
-        An open-source alternative to Google Jules: ask for a change and we run Gemini CLI on
-        your GitHub repository through Actions. Pick a repo below or send a prompt.
-      </p>
+      <p className="welcome-eyebrow">{t('welcome.eyebrow')}</p>
+      <h1>{t('welcome.title')}</h1>
+      <p className="welcome-subtitle">{t('welcome.subtitle')}</p>
 
       {missingCreds ? (
 <div className="welcome-credentials">
@@ -141,13 +136,13 @@ function Welcome({ token, geminiKey, account, onOpenSettings, onDraftChange }) {
             {missingPrompt}
           </p>
           <button type="button" className="button button-primary" onClick={onOpenSettings}>
-            <Gear size={16} /> Open settings
+            <Gear size={16} /> {t('welcome.openSettings')}
           </button>
         </div>
       ) : null}
 
       <div className="suggestions" role="list">
-        {SUGGESTIONS.map((suggestion) => (
+        {suggestions.map((suggestion) => (
           <button
             key={suggestion}
             type="button"
@@ -167,8 +162,7 @@ function Welcome({ token, geminiKey, account, onOpenSettings, onDraftChange }) {
       </div>
 
       <p className="welcome-note">
-        <Alert size={14} /> Jules Web can make mistakes. Review the run log and pull request
-        before merging.
+        <Alert size={14} /> {t('welcome.note')}
       </p>
     </div>
   );
@@ -204,9 +198,10 @@ onPickRepo,
   const [listening, setListening] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [speechError, setSpeechError] = useState('');
+  const t = useT();
 
   const repo = repos.find((item) => item.fullName === chat.repo) || null;
-  const repoLabel = repo ? repo.fullName : chat.repo || 'Select repository';
+  const repoLabel = repo ? repo.fullName : chat.repo || t('chat.selectRepository');
   const rememberedBranch =
     chat.repo && !chat.branchTouched ? getBranchForRepo(chat.repo)?.branch || '' : '';
   const showBranchNote =
@@ -260,12 +255,12 @@ onPickRepo,
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       setListening(false);
-      setSpeechError('Voice input is not supported in this browser. Try Chrome, Edge, or Safari.');
+      setSpeechError(t('chat.voiceNotSupported'));
       return;
     }
     if (!window.isSecureContext) {
       setListening(false);
-      setSpeechError('Voice input requires a secure connection (HTTPS or localhost).');
+      setSpeechError(t('chat.voiceSecure'));
       return;
     }
 
@@ -298,15 +293,15 @@ onPickRepo,
       recognitionRef.current = null;
       setListening(false);
       if (event.error === 'not-allowed') {
-        setSpeechError('Microphone access was denied. Allow microphone access and try again.');
+        setSpeechError(t('chat.micDenied'));
       } else if (event.error === 'no-speech') {
-        setSpeechError('Did not catch any speech. Try again.');
+        setSpeechError(t('chat.noSpeech'));
       } else if (event.error === 'audio-capture') {
-        setSpeechError('No microphone was found. Check your device settings.');
+        setSpeechError(t('chat.noMic'));
       } else if (event.error === 'network') {
-        setSpeechError('Voice recognition needs a network connection. Try again.');
+        setSpeechError(t('chat.network'));
       } else {
-        setSpeechError('Voice input stopped. Try again.');
+        setSpeechError(t('chat.voiceStopped'));
       }
     };
     recognitionRef.current = recognition;
@@ -315,7 +310,7 @@ onPickRepo,
     } catch {
       recognitionRef.current = null;
       setListening(false);
-      setSpeechError('Could not start voice input. Try again.');
+      setSpeechError(t('chat.couldNotStart'));
     }
   };
 
@@ -356,8 +351,8 @@ if (!wasOpen.current && reposState.status === 'idle') {
       <div className="chat-app">
         <header className="chat-header">
           <div className="chat-header-titles">
-            <h1>No chat selected</h1>
-            <p>Start a new chat to continue.</p>
+            <h1>{t('chat.noChatSelected')}</h1>
+            <p>{t('chat.startNewChat')}</p>
           </div>
         </header>
       </div>
@@ -371,7 +366,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
           type="button"
           className="icon-button menu-button"
           onClick={onToggleSidebar}
-          aria-label={sidebarOpen ? 'Close chats' : 'Open chats'}
+          aria-label={sidebarOpen ? t('chat.closeChats') : t('chat.openChats')}
           aria-expanded={sidebarOpen}
         >
           <Menu size={21} />
@@ -384,7 +379,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
               {chat.branch ? (
                 <>
                   <span className="header-branch-separator" aria-hidden="true"> · </span>
-                  <span className="header-branch">branch {chat.branch}</span>
+                  <span className="header-branch">{t('chat.branchLabel', { branch: chat.branch })}</span>
                 </>
               ) : null}
             </p>
@@ -396,7 +391,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
               type="button"
               className="account-chip"
               onClick={onOpenSettings}
-              title={`Signed in as ${account.login}`}
+              title={t('chat.signedInAs', { login: account.login })}
             >
               <Github size={14} /> {account.login}
             </button>
@@ -406,7 +401,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
             href="https://github.com/OshekharO/Open-Jules"
             target="_blank"
             rel="noreferrer"
-            aria-label="Open GitHub repository"
+            aria-label={t('chat.openGitHubRepo')}
           >
             <Github size={19} />
           </a>
@@ -414,7 +409,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
             type="button"
             className="icon-button"
             onClick={onOpenSettings}
-            aria-label="Open settings"
+            aria-label={t('chat.openSettings')}
           >
             <Gear size={19} />
           </button>
@@ -464,12 +459,14 @@ if (!wasOpen.current && reposState.status === 'idle') {
               <Lock size={14} />
               <span>
                 {!hasGithub && !geminiKey.trim()
-                  ? 'Sign in with GitHub and add a Gemini key to run tasks.'
+                  ? t('chat.credentials.signInAndAddKey')
                   : !hasGithub
-                    ? 'Sign in with GitHub to run tasks.'
-                    : 'Add a Gemini API key to run tasks.'}
+                    ? t('chat.credentials.signIn')
+                    : t('chat.credentials.addKey')}
               </span>
-              <span className="composer-credentials-action">Open settings</span>
+              <span className="composer-credentials-action">
+                {t('chat.credentials.openSettings')}
+              </span>
             </button>
           ) : null}
 
@@ -485,7 +482,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
                 type="button"
                 className="context-chip"
                 onClick={() => setTaskSettingsOpen((value) => !value)}
-                title="Task settings"
+                title={t('chat.taskSettings')}
               >
                 <Folder size={14} />
                 {repoLabel}
@@ -495,11 +492,11 @@ if (!wasOpen.current && reposState.status === 'idle') {
                   </svg>
                 </span>
               </button>
-              <span className="context-chip static" title={`Model: ${chat.model}`}>
+              <span className="context-chip static" title={t('chat.modelLabel', { model: chat.model })}>
                 {chat.model}
               </span>
               {chat.branch ? (
-                <span className="context-chip static" title="Branch to update">
+                <span className="context-chip static" title={t('chat.branchToUpdate')}>
                   {chat.branch}
                 </span>
               ) : null}
@@ -509,8 +506,8 @@ if (!wasOpen.current && reposState.status === 'idle') {
               ref={composerRef}
               className="composer-textarea"
               value={draft}
-              placeholder="Ask Jules Web to change your repository…"
-              aria-label="Message Jules Web"
+              placeholder={t('chat.placeholder')}
+              aria-label={t('chat.ariaLabel')}
               rows={1}
               readOnly={listening}
               onChange={(event) => onDraftChange(event.target.value)}
@@ -541,7 +538,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
                   {listening ? (
                     <>
                       <span className="voice-dot" aria-hidden="true" />
-                      <span className="status-text">Listening… tap the mic to stop</span>
+                      <span className="status-text">{t('chat.listening')}</span>
                     </>
                   ) : (
                     <>
@@ -552,7 +549,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
                 </p>
               ) : (
                 <p className="composer-hint">
-                  <Lock size={13} /> Enter to send · Shift+Enter for a new line
+                  <Lock size={13} /> {t('chat.hint')}
                 </p>
               )}
               <div className="composer-actions">
@@ -560,14 +557,14 @@ if (!wasOpen.current && reposState.status === 'idle') {
                   type="button"
                   className={`voice-button ${listening ? 'is-listening' : ''}`}
                   onClick={toggleListening}
-                  aria-label={listening ? 'Stop voice input' : 'Use voice input'}
+                  aria-label={listening ? t('chat.stopVoice') : t('chat.useVoice')}
                   aria-pressed={listening}
                   title={
                     listening
-                      ? 'Stop voice input'
+                      ? t('chat.stopVoice')
                       : speechSupported
-                        ? 'Use voice input'
-                        : 'Voice input is not available in this browser'
+                        ? t('chat.useVoice')
+                        : t('chat.voiceNotAvailable')
                   }
                 >
                   {listening ? <Stop size={18} /> : <Mic size={19} />}
@@ -576,7 +573,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
                   type="submit"
                   className="send-button"
                   disabled={!draft.trim() || listening}
-                  aria-label="Send message"
+                  aria-label={t('chat.sendMessage')}
                 >
                   <Send size={19} />
                 </button>
@@ -585,14 +582,14 @@ if (!wasOpen.current && reposState.status === 'idle') {
           </form>
 
           {taskSettingsOpen ? (
-            <div className="popover" ref={popoverRef} role="dialog" aria-label="Task settings">
+            <div className="popover" ref={popoverRef} role="dialog" aria-label={t('chat.taskSettings')}>
               <div className="popover-head">
-                <h3>Task settings</h3>
+                <h3>{t('chat.taskSettings')}</h3>
                 <button
                   type="button"
                   className="icon-button"
                   onClick={() => setTaskSettingsOpen(false)}
-                  aria-label="Close task settings"
+                  aria-label={t('chat.closeTaskSettings')}
                 >
                   <Close size={17} />
                 </button>
@@ -600,10 +597,10 @@ if (!wasOpen.current && reposState.status === 'idle') {
 
               <div className="field">
                 <label className="label" htmlFor="chat-repo">
-                  Repository
+                  {t('chat.repository')}
                   {chat.repo ? (
                     <span className="label-lock">
-                      <Lock size={12} /> Locked to this chat
+                      <Lock size={12} /> {t('chat.lockedToChat')}
                     </span>
                   ) : null}
                 </label>
@@ -615,25 +612,27 @@ if (!wasOpen.current && reposState.status === 'idle') {
                     aria-describedby={chat.repo ? 'chat-repo-note' : undefined}
                     title={
                       chat.repo
-                        ? `Locked to ${chat.repo}. Choosing another repository starts a new chat.`
+                        ? t('chat.repoLockedNote', { repo: chat.repo })
                         : undefined
                     }
                     onChange={(event) => onSelectRepo(event.target.value)}
                   >
                     <option value="" disabled={Boolean(chat.repo)}>
                       {reposState.status === 'loading'
-                        ? 'Loading repositories...'
+                        ? t('chat.loadingRepos')
                         : repos.length > 0
-                          ? 'Select a repository'
-                          : 'No repositories loaded'}
+                          ? t('chat.selectRepository')
+                          : t('chat.noReposLoaded')}
                     </option>
                     {chat.repo && !repos.some((item) => item.fullName === chat.repo) ? (
-                      <option value={chat.repo}>{chat.repo} (not loaded)</option>
+                      <option value={chat.repo}>
+                        {t('chat.notLoaded', { repo: chat.repo })}
+                      </option>
                     ) : null}
                     {repos.map((item) => (
                       <option key={item.id} value={item.fullName}>
                         {item.fullName}
-                        {item.private ? ' (private)' : ''}
+                        {item.private ? t('chat.private') : ''}
                       </option>
                     ))}
                   </select>
@@ -644,10 +643,7 @@ if (!wasOpen.current && reposState.status === 'idle') {
                 {chat.repo ? (
                   <p id="chat-repo-note" className="repo-lock-note">
                     <Lock size={13} />
-                    <span>
-                      This chat is locked to <code>{chat.repo}</code>. Choosing another
-                      repository starts a new chat.
-                    </span>
+                    <span>{t('chat.repoLockedNote', { repo: chat.repo })}</span>
                   </p>
                 ) : null}
               </div>
@@ -660,14 +656,14 @@ if (!wasOpen.current && reposState.status === 'idle') {
                   disabled={reposState.status === 'loading'}
                 >
                   <Refresh size={14} />
-                  {reposState.status === 'loading' ? 'Loading' : 'Reload'}
+                  {reposState.status === 'loading' ? t('common.loading') : t('chat.reload')}
                 </button>
                 <button
                   type="button"
                   className="button button-ghost button-small"
                   onClick={onOpenSettings}
                 >
-                  <Gear size={14} /> Credentials
+                  <Gear size={14} /> {t('chat.credentials')}
                 </button>
               </div>
 
@@ -675,15 +671,12 @@ if (!wasOpen.current && reposState.status === 'idle') {
                 <p className="settings-error">{reposState.error.message}</p>
               ) : null}
               {reposState.status === 'ready' && repos.length === 0 ? (
-                <p className="empty-note">
-                  This GitHub token can access no repositories. Check its repository access or
-                  use a token that can read the repository.
-                </p>
+                <p className="empty-note">{t('chat.noReposAccess')}</p>
               ) : null}
 
               <div className="field">
                 <label className="label" htmlFor="chat-model">
-                  Model
+                  {t('chat.model')}
                 </label>
                 <input
                   id="chat-model"
@@ -698,43 +691,42 @@ if (!wasOpen.current && reposState.status === 'idle') {
 
               <div className="field">
                 <label className="label" htmlFor="chat-branch">
-                  Branch to update <span className="label-optional">optional</span>
+                  {t('chat.branchToUpdate')}{' '}
+                  <span className="label-optional">{t('chat.branchOptional')}</span>
                 </label>
                 <input
                   id="chat-branch"
                   className="input"
                   value={chat.branch}
                   onChange={(event) => onUpdateChat({ branch: event.target.value })}
-                  placeholder="Leave blank to open a new pull request"
+                  placeholder={t('chat.branchPlaceholder')}
                   spellCheck="false"
                   autoComplete="off"
                 />
                 {showBranchNote ? (
                   <div className="branch-note">
                     <span>
-                      {chat.branch ? 'Continuing ' : 'Last run used '}
-                      <code>{rememberedBranch}</code>
-                      {chat.branch ? ' from the last run.' : '. It will be used automatically.'}
+                      {chat.branch
+                        ? t('chat.branchNote.continuing', { branch: rememberedBranch })
+                        : t('chat.branchNote.lastRun', { branch: rememberedBranch })}
                     </span>
                     <button
                       type="button"
                       className="link-button"
                       onClick={() => onUpdateChat({ branch: '', branchTouched: true })}
                     >
-                      {chat.branch ? 'New branch' : 'Use new branch'}
+                      {chat.branch ? t('chat.newBranch') : t('chat.useNewBranch')}
                     </button>
                   </div>
                 ) : null}
               </div>
 
-              <p className="hint">Changes apply to the next message in this chat.</p>
+              <p className="hint">{t('chat.taskSettingsHint')}</p>
             </div>
           ) : null}
         </div>
 
-        <p className="disclaimer">
-          Jules Web can make mistakes. Review the run log and pull request before merging.
-        </p>
+        <p className="disclaimer">{t('chat.disclaimer')}</p>
       </div>
     </div>
   );

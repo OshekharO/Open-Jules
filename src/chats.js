@@ -2,6 +2,20 @@ const STORAGE_KEY = 'jules-web.chats.v2';
 const ACTIVE_KEY = 'jules-web.active-chat.v2';
 const MAX_CHATS = 100;
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_CHAT_TITLES = {
+  en: 'New chat',
+  zh: '新聊天',
+  ru: 'Новый чат',
+};
+const RUNNING_IN = {
+  en: 'Running in {repo}.',
+  zh: '正在 {repo} 中运行。',
+  ru: 'Выполнение в {repo}.',
+};
+
+export function runningIn(repo, language = 'en') {
+  return (RUNNING_IN[language] || RUNNING_IN.en).replace('{repo}', repo);
+}
 
 export function makeId() {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
@@ -10,11 +24,11 @@ export function makeId() {
   return `id-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function createChat() {
+export function createChat(language = 'en') {
   const now = new Date().toISOString();
   return {
     id: makeId(),
-    title: 'New chat',
+    title: DEFAULT_CHAT_TITLES[language] || DEFAULT_CHAT_TITLES.en,
     repo: '',
     model: DEFAULT_MODEL,
     branch: '',
@@ -100,24 +114,47 @@ export function saveActiveChatId(chatId) {
   }
 }
 
-export function titleFromPrompt(prompt) {
+export function titleFromPrompt(prompt, language = 'en') {
   const line = prompt.replace(/\s+/g, ' ').trim();
-  if (!line) return 'New chat';
+  if (!line) return DEFAULT_CHAT_TITLES[language] || DEFAULT_CHAT_TITLES.en;
   return line.length > 64 ? `${line.slice(0, 61).trimEnd()}...` : line;
 }
 
-export function formatRelativeTime(value, now = new Date()) {
+const RELATIVE_TIMES = {
+  en: {
+    justNow: 'Just now',
+    minutes: '{count}m ago',
+    hours: '{count}h ago',
+    days: '{count}d ago',
+  },
+  zh: {
+    justNow: '刚刚',
+    minutes: '{count} 分钟前',
+    hours: '{count} 小时前',
+    days: '{count} 天前',
+  },
+  ru: {
+    justNow: 'Только что',
+    minutes: '{count} мин. назад',
+    hours: '{count} ч. назад',
+    days: '{count} дн. назад',
+  },
+};
+
+export function formatRelativeTime(value, language = 'en', now = new Date()) {
   const timestamp = Date.parse(value);
   if (Number.isNaN(timestamp)) return '';
+  const labels = RELATIVE_TIMES[language] || RELATIVE_TIMES.en;
   const seconds = Math.max(0, now.getTime() - timestamp) / 1000;
-  if (seconds < 45) return 'Just now';
+  if (seconds < 45) return labels.justNow;
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return labels.minutes.replace('{count}', String(minutes));
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return labels.hours.replace('{count}', String(hours));
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(timestamp).toLocaleDateString(undefined, {
+  if (days < 7) return labels.days.replace('{count}', String(days));
+  const locale = language === 'zh' ? 'zh-CN' : language === 'ru' ? 'ru' : 'en';
+  return new Date(timestamp).toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
   });

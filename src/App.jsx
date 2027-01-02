@@ -13,9 +13,12 @@ import {
   makeId,
   saveActiveChatId,
   saveChats,
+  runningIn,
   titleFromPrompt,
 } from './chats.js';
 import { useTheme } from './theme.js';
+import { useLanguage } from './language.js';
+import { I18nProvider, translate } from './i18n.jsx';
 import { getBranchForRepo, rememberBranch } from './repoBranches.js';
 import ChatView from './components/ChatView.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
@@ -32,15 +35,15 @@ function withToken(payload, tokenValue) {
 
 function createChatInRepo(
   repoFullName,
-  { model, prompt, branch } = {},
+  { model, prompt, branch, language = 'en' } = {},
 ) {
   const now = new Date().toISOString();
-  const chat = createChat();
+  const chat = createChat(language);
   chat.repo = repoFullName;
   chat.branch = branch || '';
   chat.branchTouched = false;
   chat.model = model || DEFAULT_MODEL;
-  chat.title = prompt ? titleFromPrompt(prompt) : 'New chat';
+  chat.title = prompt ? titleFromPrompt(prompt, language) : chat.title;
   chat.updatedAt = now;
 
   if (prompt) {
@@ -49,7 +52,7 @@ function createChatInRepo(
       {
         id: makeId(),
         role: 'assistant',
-        content: `Running in ${repoFullName}.`,
+        content: runningIn(repoFullName, language),
         createdAt: now,
         run: {
           phase: 'setting up',
@@ -65,10 +68,13 @@ function createChatInRepo(
 }
 
 export default function App() {
+  const [language, setLanguage] = useLanguage();
+  const t = useCallback((key, vars) => translate(key, vars, language), [language]);
+
   const [chats, setChats] = useState(() => {
     const stored = loadChats();
     if (stored.length > 0) return stored;
-    const chat = createChat();
+    const chat = createChat(language);
     saveChats([chat]);
     return [chat];
   });
@@ -90,7 +96,7 @@ export default function App() {
     () =>
       new URLSearchParams(window.location.search).get('auth_error') ===
         'signin_failed'
-        ? 'Sign-in did not complete. Try again.'
+        ? t('app.signInFailed')
         : '',
   );
 
@@ -149,11 +155,11 @@ export default function App() {
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!saveChats(chats)) {
-        setChatStorageError('Chat history is not being saved in this browser.');
+        setChatStorageError(t('app.chatStorageError'));
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [chats]);
+  }, [chats, t]);
 
   useEffect(() => {
     if (activeChatId) saveActiveChatId(activeChatId);
@@ -225,7 +231,7 @@ export default function App() {
         if (!data || data.ok === false) {
           return {
             data: null,
-            error: { message: 'The workflow response could not be loaded.' },
+            error: { message: t('app.workflowResponseError') },
           };
         }
         return { data, error: null };
@@ -233,7 +239,7 @@ export default function App() {
         return { data: null, error: errorDetails(error) };
       }
     },
-    [],
+    [t],
   );
 
   const fetchRunBranch = useCallback(
@@ -250,7 +256,7 @@ export default function App() {
       }
       return null;
     },
-    [],
+    [t],
   );
 
   const appendRunSummary = useCallback(
@@ -286,13 +292,14 @@ export default function App() {
           appended: false,
           message:
             result.error?.message ||
-            'The workflow response could not be loaded. Open the GitHub run for details.',
+            t('app.workflowResponseError'),
         };
       }
 
       const links = [];
-      if (run.htmlUrl) links.push({ label: 'View the GitHub run', href: run.htmlUrl });
-      if (meta?.prUrl) links.push({ label: 'View the GitHub Pull Request', href: meta.prUrl });
+      if (run.htmlUrl) links.push({ label: t('app.viewGitHubRun'), href: run.htmlUrl });
+      if (meta?.prUrl)
+        links.push({ label: t('app.viewGitHubPullRequest'), href: meta.prUrl });
 
       const message = {
         id: makeId(),
@@ -312,7 +319,7 @@ export default function App() {
 
       return { appended: true };
     },
-    [fetchRunSummary, fetchRunBranch, updateChat],
+    [fetchRunSummary, fetchRunBranch, updateChat, t],
   );
 
   const pollRun = useCallback(
@@ -334,7 +341,7 @@ export default function App() {
         try {
           const data = await postJson('/api/run-status', payload);
           if (data && data.ok === false) {
-            throw new Error(data.error || 'Run status request failed.');
+            throw new Error(data.error || t('app.runStatusFailed'));
           }
           const run = data && data.run ? data.run : null;
 
@@ -384,15 +391,25 @@ export default function App() {
           ...runBase,
           phase: 'timeout',
           run: latest,
-          error: lastError || { message: 'No run completed within the time limit.' },
+          error: lastError || { message: t('app.timeout') },
         },
       });
     },
-    [replaceMessage, appendRunSummary],
+    [replaceMessage, appendRunSummary, t],
   );
 
   const dispatchTask = useCallback(
-    async (chatId, messageId, prompt, model, branch, repoFullName, tokenValue, geminiKeyValue) => {
+    async (
+      chatId,
+      messageId,
+      prompt,
+      model,
+      branch,
+      repoFullName,
+      tokenValue,
+      geminiKeyValue,
+      language,
+    ) => {
       const runBase = {
         repo: repoFullName,
         model: model || DEFAULT_MODEL,
@@ -410,7 +427,7 @@ export default function App() {
             geminiKey: geminiKeyValue,
           }, tokenValue));
           if (!setup || setup.ok === false) {
-            throw new Error((setup && setup.error) || 'Repository setup failed.');
+            throw new Error((setup && setup.error) || t('app.setupFailed'));
           }
           setupDoneRef.current.add(repoFullName);
         }
@@ -422,9 +439,10 @@ export default function App() {
           prompt,
           model: model || '',
           branch: branch || '',
+          language,
         }, tokenValue));
         if (!data || data.ok === false) {
-          throw new Error((data && data.error) || 'Dispatch failed.');
+          throw new Error((data && data.error) || t('app.dispatchFailed'));
         }
         runBase.branch = data.branch || null;
 
@@ -439,7 +457,7 @@ export default function App() {
         patch({ phase: 'error', run: null, error: errorDetails(error) });
       }
     },
-    [replaceMessage, pollRun],
+    [replaceMessage, pollRun, t],
   );
 
   const reloadOptions = useCallback(
@@ -455,13 +473,11 @@ export default function App() {
           loading: false,
           pending: pending || null,
           error:
-            list.length === 0
-              ? 'No repositories were returned. Check the token and try again.'
-              : null,
+            list.length === 0 ? t('app.noRepositoriesReturned') : null,
         },
       });
     },
-    [loadRepos, replaceMessage],
+    [loadRepos, replaceMessage, t],
   );
 
   const handleSend = useCallback(async () => {
@@ -498,15 +514,17 @@ export default function App() {
     setFocusNonce((value) => value + 1);
     updateChat(chat.id, (current) => ({
       ...current,
-      title: current.title === 'New chat' ? titleFromPrompt(prompt) : current.title,
+      title:
+        current.title === t('common.newChat')
+          ? titleFromPrompt(prompt, language)
+          : current.title,
       updatedAt: now,
       messages: [...current.messages, userMessage, assistantMessage],
     }));
 
     if (!account && !token.trim()) {
       replaceMessage(chat.id, assistantMessage.id, {
-        content:
-          'This task needs GitHub access. Sign in with GitHub or add a token in Settings to run agents against your repositories.',
+        content: t('app.taskNeedsGitHub'),
         action: { type: 'open-settings' },
         run: null,
       });
@@ -515,8 +533,7 @@ export default function App() {
 
     if (!geminiKey.trim()) {
       replaceMessage(chat.id, assistantMessage.id, {
-        content:
-          'This task needs a Gemini API key. Add it in Settings to run agents against your repositories.',
+        content: t('app.taskNeedsGemini'),
         action: { type: 'open-settings' },
         run: null,
       });
@@ -526,15 +543,14 @@ export default function App() {
     if (!chat.repo) {
       const list = await loadRepos();
       if (list.length === 0) {
-        const subject = account ? 'This account' : 'This token';
         const detail =
           reposState.status === 'error'
-            ? ` Could not load repositories: ${reposState.error.message} Check GitHub access and try again.`
+            ? t('app.reposLoadError', { error: reposState.error.message })
             : account
-              ? ' This account can access no repositories. Install the Jules Web GitHub App on a repository, then reload.'
-              : ' This token can access no repositories. Check its repository access, then reload.';
+              ? t('app.noReposAccount')
+              : t('app.noReposToken');
         replaceMessage(chat.id, assistantMessage.id, {
-          content: `${subject} cannot select a repository.${detail}`,
+          content: detail,
           action: { type: 'reload-repos' },
           run: null,
         });
@@ -542,7 +558,7 @@ export default function App() {
       }
 
       replaceMessage(chat.id, assistantMessage.id, {
-        content: 'Which repository should I run this in?',
+        content: t('app.whichRepository'),
         options: {
           repos: list,
           pending: { prompt, model: chat.model, branch },
@@ -559,13 +575,13 @@ export default function App() {
       if (!list.some((item) => item.fullName === chat.repo)) {
         replaceMessage(chat.id, assistantMessage.id, {
           content: account
-            ? 'That repository is no longer available for this account. Choose a repository to continue. Choosing another repository starts a new chat.'
-            : 'That repository is no longer available for this token. Choose a repository to continue. Choosing another repository starts a new chat.',
+            ? t('app.repoUnavailableAccount')
+            : t('app.repoUnavailableToken'),
           options: {
             repos: list,
             pending: { prompt, model: chat.model, branch },
             loading: false,
-            error: list.length === 0 ? 'No repositories were returned.' : null,
+            error: list.length === 0 ? t('app.noRepositoriesReturned') : null,
           },
           run: null,
         });
@@ -582,6 +598,7 @@ export default function App() {
       chat.repo,
       effectiveToken,
       geminiKey.trim(),
+      language,
     );
   }, [
     activeChat,
@@ -595,6 +612,8 @@ export default function App() {
     dispatchTask,
     replaceMessage,
     updateChat,
+    t,
+    language,
   ]);
 
   const handlePickRepo = useCallback(
@@ -611,6 +630,7 @@ export default function App() {
           model: pending.model,
           prompt: pending.prompt,
           branch,
+          language,
         });
         setChats((previous) => [nextChat, ...previous].slice(0, MAX_CHATS));
         setActiveChatId(nextChat.id);
@@ -626,6 +646,7 @@ export default function App() {
           repo.fullName,
           effectiveToken,
           geminiKey.trim(),
+          language,
         );
         return;
       }
@@ -640,7 +661,7 @@ export default function App() {
           item.id === messageId
             ? {
                 ...item,
-                content: `Running in ${repo.fullName}.`,
+                content: runningIn(repo.fullName, language),
                 options: null,
                 run: {
                   phase: 'setting up',
@@ -659,12 +680,13 @@ export default function App() {
         pending.prompt,
         pending.model,
         branch,
-repo.fullName,
+        repo.fullName,
         effectiveToken,
         geminiKey.trim(),
+        language,
       );
     },
-    [dispatchTask, token, account, effectiveToken, geminiKey, updateChat],
+    [dispatchTask, token, account, effectiveToken, geminiKey, updateChat, language],
   );
 
   const handleUpdateChat = useCallback(
@@ -689,7 +711,11 @@ repo.fullName,
       const branch = getBranchForRepo(fullName)?.branch || '';
 
       if (activeChat.repo && activeChat.repo !== fullName) {
-        const nextChat = createChatInRepo(fullName, { model: activeChat.model, branch });
+        const nextChat = createChatInRepo(fullName, {
+          model: activeChat.model,
+          branch,
+          language,
+        });
         setChats((previous) => [nextChat, ...previous].slice(0, MAX_CHATS));
         setActiveChatId(nextChat.id);
         saveActiveChatId(nextChat.id);
@@ -709,14 +735,14 @@ repo.fullName,
   );
 
   const handleNewChat = useCallback(() => {
-    const chat = createChat();
+    const chat = createChat(language);
     setChats((previous) => [chat, ...previous].slice(0, MAX_CHATS));
     setActiveChatId(chat.id);
     saveActiveChatId(chat.id);
     if (window.matchMedia('(max-width: 900px)').matches) setSidebarOpen(false);
     setDraft('');
     setFocusNonce((value) => value + 1);
-  }, []);
+  }, [language]);
 
   const handleSelectChat = useCallback((id) => {
     setActiveChatId(id);
@@ -732,7 +758,7 @@ repo.fullName,
     (chatId) => {
       const remaining = chats.filter((chat) => chat.id !== chatId);
       if (remaining.length === 0) {
-        const chat = createChat();
+        const chat = createChat(language);
         setChats([chat]);
         setActiveChatId(chat.id);
         saveActiveChatId(chat.id);
@@ -745,7 +771,7 @@ repo.fullName,
         saveActiveChatId(next.id);
       }
     },
-    [chats, activeChatId],
+    [chats, activeChatId, language],
   );
 
   const openSettings = useCallback(() => {
@@ -772,11 +798,7 @@ repo.fullName,
       if (nextRemember) {
         const saved = saveCredentials({ token: trimmedToken, geminiKey: trimmedKey });
         if (saved) setStorageError('');
-        else {
-          setStorageError(
-            'This browser blocked local storage, so the credentials were not saved.',
-          );
-        }
+        else setStorageError(t('app.storageBlocked'));
       } else {
         clearCredentials();
         setStorageError('');
@@ -789,9 +811,9 @@ repo.fullName,
         setupDoneRef.current.clear();
       }
 
-      setSettingsNotice('Settings saved.');
+      setSettingsNotice(t('app.settingsSaved'));
     },
-    [token],
+    [token, t],
   );
 
   const handleSignOut = useCallback(() => {
@@ -806,9 +828,9 @@ repo.fullName,
       setRepos([]);
       setReposState({ status: 'idle', error: null });
       setupDoneRef.current.clear();
-      setSettingsNotice('Signed out.');
+      setSettingsNotice(t('app.signedOutNotice'));
     });
-  }, [remember, geminiKey]);
+  }, [remember, geminiKey, t]);
 
   const handleForgetCredentials = useCallback(() => {
     if (account) return;
@@ -821,21 +843,23 @@ repo.fullName,
     setRepos([]);
     setReposState({ status: 'idle', error: null });
     setupDoneRef.current.clear();
-    setSettingsNotice('Credentials forgotten.');
-  }, []);
+    setSettingsNotice(t('app.credentialsForgotten'));
+  }, [t]);
 
   const handleClearChats = useCallback(() => {
-    const chat = createChat();
+    const chat = createChat(language);
     setChats([chat]);
     setActiveChatId(chat.id);
     saveActiveChatId(chat.id);
-    setSettingsNotice('Chat history cleared.');
-  }, []);
+    setSettingsNotice(t('app.chatsCleared'));
+  }, [language, t]);
 
   const handleThemeChange = useCallback((next) => setTheme(next), [setTheme]);
+  const handleLanguageChange = useCallback((next) => setLanguage(next), [setLanguage]);
 
   return (
-    <div className={`app-shell ${sidebarOpen ? '' : 'sidebar-closed'}`}>
+    <I18nProvider language={language}>
+      <div className={`app-shell ${sidebarOpen ? '' : 'sidebar-closed'}`}>
       <Sidebar
         chats={chats}
         activeChatId={activeChat?.id || null}
@@ -853,7 +877,7 @@ repo.fullName,
           <div className="auth-banner" role="status">
             <span>{authError}</span>
             <button type="button" className="button button-secondary" onClick={() => redirectToLogin()}>
-              Try again
+              {t('common.tryAgain')}
             </button>
           </div>
         ) : null}
@@ -886,6 +910,7 @@ repo.fullName,
           geminiKey={geminiKey}
           remember={remember}
           theme={theme}
+          language={language}
           chatCount={chats.length}
           storageError={storageError}
           notice={settingsNotice}
@@ -895,9 +920,11 @@ repo.fullName,
           onSignIn={() => redirectToLogin()}
           onSignOut={handleSignOut}
           onThemeChange={handleThemeChange}
+          onLanguageChange={handleLanguageChange}
           onClearChats={handleClearChats}
         />
       ) : null}
-    </div>
+      </div>
+    </I18nProvider>
   );
 }
