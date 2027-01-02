@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatRelativeTime } from '../chats.js';
 import { useI18n } from '../i18n.jsx';
 import { Clock, Gear, Lock, Plus, Sparkle, Trash } from './Icons.jsx';
@@ -18,6 +18,18 @@ export default function Sidebar({
   chatStorageError,
 }) {
   const { language, t } = useI18n();
+  const sidebarRef = useRef(null);
+
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    const onMouseDown = (event) => {
+      if (sidebarRef.current && !sidebarRef.current.contains(event.target)) {
+        onCloseSidebar();
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, [sidebarOpen, onCloseSidebar]);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window === 'undefined'
       ? false
@@ -49,6 +61,7 @@ export default function Sidebar({
         aria-hidden="true"
       />
       <aside
+        ref={sidebarRef}
         className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}
         aria-label={t('sidebar.history')}
         inert={isMobile && !sidebarOpen ? true : undefined}
