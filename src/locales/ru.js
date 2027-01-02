@@ -123,7 +123,6 @@ export default {
   'sidebar.empty': 'Пока нет чатов.',
   'sidebar.deleteChat': 'Удалить чат {title}',
   'sidebar.deleteChatTitle': 'Удалить чат',
-  'sidebar.note': 'Учётные данные остаются в этом браузере',
   'sidebar.settings': 'Настройки',
 
   'run.queued.title': 'Запуск',

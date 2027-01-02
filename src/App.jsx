@@ -889,6 +889,7 @@ export default function App() {
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
         onOpenSettings={openSettings}
+        onOpenProfile={() => setProfileOpen(true)}
         sidebarOpen={sidebarOpen}
         onCloseSidebar={() => setSidebarOpen(false)}
         chatStorageError={chatStorageError}

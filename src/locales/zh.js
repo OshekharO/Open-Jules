@@ -122,7 +122,6 @@ export default {
   'sidebar.empty': '暂无聊天。',
   'sidebar.deleteChat': '删除聊天 {title}',
   'sidebar.deleteChatTitle': '删除聊天',
-  'sidebar.note': '凭据保存在此浏览器',
   'sidebar.settings': '设置',
 
   'run.queued.title': '开始',

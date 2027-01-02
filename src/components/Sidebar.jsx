@@ -133,9 +133,6 @@ export default function Sidebar({
               </span>
             </button>
           ) : null}
-          <p className="sidebar-note">
-            <Lock size={13} /> {t('sidebar.note')}
-          </p>
           <button type="button" className="settings-button" onClick={onOpenSettings}>
             <Gear size={18} />
             {t('sidebar.settings')}

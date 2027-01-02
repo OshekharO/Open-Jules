@@ -121,7 +121,6 @@ export default {
   'sidebar.empty': 'No chats yet.',
   'sidebar.deleteChat': 'Delete chat {title}',
   'sidebar.deleteChatTitle': 'Delete chat',
-  'sidebar.note': 'Credentials stay in this browser',
   'sidebar.settings': 'Settings',
 
   'run.queued.title': 'Starting',
