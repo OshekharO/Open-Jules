@@ -10,6 +10,15 @@ export async function fetchAccount() {
   return null;
 }
 
+export async function fetchProfile(tokenValue) {
+  try {
+    const data = await postJson('/api/profile', tokenValue ? { userToken: tokenValue } : {});
+    if (data && data.ok && data.profile) return data.profile;
+  } catch {
+    // Profile details are optional; the sidebar still shows the signed-in login.
+  }
+  return null;
+}
 export function redirectToLogin(returnTo = `${window.location.pathname}${window.location.search}`) {
   const url = new URL('/api/auth/login', window.location.origin);
   url.searchParams.set('return_to', returnTo);

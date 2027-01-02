@@ -386,16 +386,6 @@ if (!wasOpen.current && reposState.status === 'idle') {
           ) : null}
         </div>
         <div className="chat-header-actions">
-          {account ? (
-            <button
-              type="button"
-              className="account-chip"
-              onClick={onOpenSettings}
-              title={t('chat.signedInAs', { login: account.login })}
-            >
-              <Github size={14} /> {account.login}
-            </button>
-          ) : null}
           <a
             className="icon-button"
             href="https://github.com/OshekharO/Open-Jules"

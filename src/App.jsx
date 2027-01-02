@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorDetails, postJson } from './api.js';
-import { fetchAccount, redirectToLogin, signOut } from './auth.js';
+import { fetchAccount, redirectToLogin, signOut, fetchProfile } from './auth.js';
 import {
   clearCredentials,
   loadCredentials,
@@ -22,6 +22,7 @@ import { I18nProvider, translate } from './i18n.jsx';
 import { getBranchForRepo, rememberBranch } from './repoBranches.js';
 import ChatView from './components/ChatView.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
+import ProfileModal from './components/ProfileModal.jsx';
 import Sidebar from './components/Sidebar.jsx';
 
 const POLL_INTERVAL_MS = 3000;
@@ -91,6 +92,7 @@ export default function App() {
   const [remember, setRemember] = useState(Boolean(stored));
   const [storageError, setStorageError] = useState('');
   const [account, setAccount] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState(
     () =>
@@ -107,6 +109,7 @@ export default function App() {
     () => typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState('');
   const [chatStorageError, setChatStorageError] = useState('');
 
@@ -134,6 +137,23 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const tokenValue = account ? '' : token;
+    if (!account && !tokenValue.trim()) {
+      setProfile(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    fetchProfile(tokenValue).then((next) => {
+      if (!cancelled) setProfile(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, token]);
 
   const effectiveToken = account ? '' : token;
   const authKey = `${account?.id || ''}::${token}`;
@@ -863,6 +883,8 @@ export default function App() {
       <Sidebar
         chats={chats}
         activeChatId={activeChat?.id || null}
+        account={account}
+        profile={profile}
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
@@ -896,12 +918,21 @@ export default function App() {
           onPickRepo={handlePickRepo}
           onReloadOptions={reloadOptions}
           onReloadRepos={reloadRepos}
-          onOpenSettings={openSettings}
+onOpenSettings={openSettings}
+        onOpenProfile={() => setProfileOpen(true)}
           onToggleSidebar={() => setSidebarOpen((value) => !value)}
           sidebarOpen={sidebarOpen}
           focusNonce={focusNonce}
         />
       </div>
+
+      {profileOpen ? (
+        <ProfileModal
+          account={account}
+          profile={profile}
+          onClose={() => setProfileOpen(false)}
+        />
+      ) : null}
 
       {settingsOpen ? (
         <SettingsModal

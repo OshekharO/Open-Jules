@@ -6,10 +6,13 @@ import { Clock, Gear, Lock, Plus, Sparkle, Trash } from './Icons.jsx';
 export default function Sidebar({
   chats,
   activeChatId,
+  account,
+  profile,
   onSelectChat,
   onNewChat,
   onDeleteChat,
   onOpenSettings,
+  onOpenProfile,
   sidebarOpen,
   onCloseSidebar,
   chatStorageError,
@@ -110,6 +113,25 @@ export default function Sidebar({
         <div className="sidebar-footer">
           {chatStorageError ? (
             <p className="sidebar-storage-warning">{chatStorageError}</p>
+          ) : null}
+          {account || profile ? (
+            <button type="button" className="profile-button" onClick={onOpenProfile}>
+              {profile?.avatarUrl || account?.avatarUrl ? (
+                <img
+                  className="profile-avatar"
+                  src={profile?.avatarUrl || account?.avatarUrl}
+                  alt=""
+                />
+              ) : (
+                <span className="profile-avatar profile-avatar-fallback" aria-hidden="true">
+                  {(profile?.login || account?.login || '?').slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="profile-button-copy">
+                <strong>{profile?.name || account?.login || profile?.login}</strong>
+                <small>{profile?.login || account?.login}</small>
+              </span>
+            </button>
           ) : null}
           <p className="sidebar-note">
             <Lock size={13} /> {t('sidebar.note')}

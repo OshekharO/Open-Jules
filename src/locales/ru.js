@@ -300,6 +300,15 @@ export default {
   'errors.repoUnavailableToken':
     'Этот репозиторий больше недоступен для токена. Выберите репозиторий, чтобы продолжить. Другой репозиторий откроет новый чат.',
 
+  'profile.eyebrow': 'Аккаунт GitHub',
+  'profile.title': 'Профиль',
+  'profile.followers': 'Подписчики',
+  'profile.following': 'Подписки',
+  'profile.repositories': 'Репозитории',
+  'profile.stars': 'Звёзды',
+  'profile.loading': 'Загрузка профиля…',
+  'profile.openGitHub': 'Открыть на GitHub',
+
   'error.title': 'Что-то пошло не так',
   'error.body':
     'В чат-интерфейсе возникла непредвиденная ошибка. Сохранённые чаты остаются в этом браузере.',

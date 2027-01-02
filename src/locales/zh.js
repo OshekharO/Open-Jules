@@ -292,6 +292,15 @@ export default {
   'errors.repoUnavailableToken':
     '此仓库对该令牌不再可用。选择仓库继续。选择其他仓库会开始新聊天。',
 
+  'profile.eyebrow': 'GitHub 账户',
+  'profile.title': '个人资料',
+  'profile.followers': '关注者',
+  'profile.following': '正在关注',
+  'profile.repositories': '仓库',
+  'profile.stars': '星标',
+  'profile.loading': '正在加载个人资料…',
+  'profile.openGitHub': '在 GitHub 打开',
+
   'error.title': '出错了',
   'error.body':
     '聊天界面遇到了意外错误。你的已保存聊天仍在此浏览器中。',

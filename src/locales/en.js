@@ -299,6 +299,15 @@ export default {
   'errors.repoUnavailableToken':
     'That repository is no longer available for this token. Choose a repository to continue. Choosing another repository starts a new chat.',
 
+  'profile.eyebrow': 'GitHub account',
+  'profile.title': 'Profile',
+  'profile.followers': 'Followers',
+  'profile.following': 'Following',
+  'profile.repositories': 'Repositories',
+  'profile.stars': 'Stars',
+  'profile.loading': 'Loading profile details…',
+  'profile.openGitHub': 'Open on GitHub',
+
   'error.title': 'Something went wrong',
   'error.body':
     'The chat screen hit an unexpected error. Your saved chats are still in this browser.',

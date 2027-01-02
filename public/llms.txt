@@ -6,7 +6,7 @@ Jules Web is an open-source, self-hostable web app that turns a chat prompt into
 - Storage: no database and no server-side accounts. Remembered credentials live in the browser's `localStorage`.
 - Setup: writes the Gemini key as an encrypted repository secret and installs `.github/workflows/jules-web-agent.yml`.
 - Run: dispatches a `workflow_dispatch` event, polls the run, and returns the agent summary plus the run and pull-request links.
-- Repo: https://github.com/OshekharO/Open-Jules
+- Repo: [OshekharO/Open-Jules](https://github.com/OshekharO/Open-Jules)
 
 ## FAQ
 
